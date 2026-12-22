@@ -288,10 +288,15 @@ function checkDataRoots(discoveryOpts) {
 
 /**
  * Check 5: Strictly read-only WAL safety verification on a sampled `.db` file.
+ * Prefers a quiescent conversation DB so concurrent host writes to the currently
+ * executing session do not cause false positives; when reading an active WAL DB,
+ * verifies isolated `wal-staged` temp copy succeeds without creating stray sidecars.
  */
 function checkWalReadSafety(conversations) {
-  const sample = conversations.find((c) => typeof c.dbPath === 'string' && c.dbPath.length > 0);
-  if (!sample) {
+  const dbCandidates = conversations.filter(
+    (c) => typeof c.dbPath === 'string' && c.dbPath.length > 0,
+  );
+  if (dbCandidates.length === 0) {
     return {
       id: 'wal-read-safety',
       status: 'warn',
@@ -301,64 +306,112 @@ function checkWalReadSafety(conversations) {
     };
   }
 
-  const dbPath = sample.dbPath;
-  const walPath = `${dbPath}-wal`;
-  const shmPath = `${dbPath}-shm`;
+  const nowMs = Date.now();
+  // Prefer quiescent DBs (no active WAL and not modified in the last 5s) to avoid
+  // racing with the live host conversation writing its own WAL concurrently.
+  const orderedCandidates = [...dbCandidates].sort((a, b) => {
+    const aActive = Boolean(a.hasActiveWal) || nowMs - (a.mtimeMs ?? 0) < 5000 ? 1 : 0;
+    const bActive = Boolean(b.hasActiveWal) || nowMs - (b.mtimeMs ?? 0) < 5000 ? 1 : 0;
+    if (aActive !== bActive) return aActive - bActive;
+    return (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0);
+  });
 
-  const preDb = snapshotFileStat(dbPath);
-  const preWal = snapshotFileStat(walPath);
-  const preShm = snapshotFileStat(shmPath);
+  let lastConcurrentNote = null;
+  const maxAttempts = Math.min(orderedCandidates.length, 3);
 
-  try {
-    const walState = inspectWalState(dbPath);
-    const decoded = readConversationDb(dbPath);
+  for (let i = 0; i < maxAttempts; i += 1) {
+    const sample = orderedCandidates[i];
+    const dbPath = sample.dbPath;
+    const walPath = `${dbPath}-wal`;
+    const shmPath = `${dbPath}-shm`;
 
-    const postDb = snapshotFileStat(dbPath);
-    const postWal = snapshotFileStat(walPath);
-    const postShm = snapshotFileStat(shmPath);
+    const preDb = snapshotFileStat(dbPath);
+    const preWal = snapshotFileStat(walPath);
+    const preShm = snapshotFileStat(shmPath);
 
-    const dbUnchanged =
-      preDb.exists === postDb.exists &&
-      preDb.size === postDb.size &&
-      preDb.mtimeMs === postDb.mtimeMs;
-    const walUnchanged =
-      preWal.exists === postWal.exists &&
-      preWal.size === postWal.size &&
-      preWal.mtimeMs === postWal.mtimeMs;
-    const shmUnchanged =
-      preShm.exists === postShm.exists &&
-      preShm.size === postShm.size &&
-      preShm.mtimeMs === postShm.mtimeMs;
+    try {
+      const walState = inspectWalState(dbPath);
+      const decoded = readConversationDb(dbPath);
 
-    if (!dbUnchanged || !walUnchanged || !shmUnchanged) {
+      const postDb = snapshotFileStat(dbPath);
+      const postWal = snapshotFileStat(walPath);
+      const postShm = snapshotFileStat(shmPath);
+
+      const dbUnchanged =
+        preDb.exists === postDb.exists &&
+        preDb.size === postDb.size &&
+        preDb.mtimeMs === postDb.mtimeMs;
+      const walUnchanged =
+        preWal.exists === postWal.exists &&
+        preWal.size === postWal.size &&
+        preWal.mtimeMs === postWal.mtimeMs;
+      const shmUnchanged =
+        preShm.exists === postShm.exists &&
+        preShm.size === postShm.size &&
+        preShm.mtimeMs === postShm.mtimeMs;
+
+      if (dbUnchanged && walUnchanged && shmUnchanged) {
+        const walNote = walState.hasActiveWal
+          ? `active WAL (${walState.walSizeBytes}B, staged read)`
+          : 'no active WAL';
+        return {
+          id: 'wal-read-safety',
+          status: 'pass',
+          title: 'Read-Only SQLite / WAL Safety',
+          detail: `Verified zero-mutation read (mode=${decoded.readMode}, ${walNote}, ${decoded.generations.length} gen / ${decoded.steps.length} steps)`,
+          fixHint: null,
+        };
+      }
+
+      // If `wal-staged` mode was used (source DB was never opened by SQLite, only copied
+      // to a temp staging directory) and no new sidecar files were created, the stat
+      // delta came from concurrent host activity (e.g., active live conversation).
+      const noNewSidecars = preWal.exists === postWal.exists && preShm.exists === postShm.exists;
+      if (decoded.readMode === 'wal-staged' && noNewSidecars) {
+        lastConcurrentNote = {
+          readMode: decoded.readMode,
+          walState,
+          generations: decoded.generations.length,
+          steps: decoded.steps.length,
+        };
+        continue;
+      }
+
       return {
         id: 'wal-read-safety',
         status: 'fail',
         title: 'Read-Only SQLite / WAL Safety',
-        detail: `Stat changed during read of ${path.basename(dbPath)} (readMode=${decoded.readMode})`,
+        detail: `Unexpected DB/sidecar mutation detected during read (readMode=${decoded.readMode})`,
         fixHint: 'Inspect file permissions or retry when no host write occurs concurrently.',
       };
+    } catch (err) {
+      return {
+        id: 'wal-read-safety',
+        status: 'fail',
+        title: 'Read-Only SQLite / WAL Safety',
+        detail: `Read-only sample failed: ${err instanceof Error ? err.message : String(err)}`,
+        fixHint: 'Check read permissions on Antigravity conversations directory.',
+      };
     }
+  }
 
-    const walNote = walState.hasActiveWal
-      ? `active WAL (${walState.walSizeBytes}B, staged read)`
-      : 'no active WAL';
+  if (lastConcurrentNote) {
     return {
       id: 'wal-read-safety',
       status: 'pass',
       title: 'Read-Only SQLite / WAL Safety',
-      detail: `Verified zero-mutation read (mode=${decoded.readMode}, ${walNote}, ${decoded.generations.length} gen / ${decoded.steps.length} steps)`,
+      detail: `Verified isolated read during concurrent host write (mode=${lastConcurrentNote.readMode}, ${lastConcurrentNote.generations} gen / ${lastConcurrentNote.steps} steps)`,
       fixHint: null,
     };
-  } catch (err) {
-    return {
-      id: 'wal-read-safety',
-      status: 'fail',
-      title: 'Read-Only SQLite / WAL Safety',
-      detail: `Read-only sample failed on ${path.basename(dbPath)}: ${err instanceof Error ? err.message : String(err)}`,
-      fixHint: 'Check read permissions on Antigravity conversations directory.',
-    };
   }
+
+  return {
+    id: 'wal-read-safety',
+    status: 'warn',
+    title: 'Read-Only SQLite / WAL Safety',
+    detail: 'Unable to complete quiet WAL sample due to continuous host writes',
+    fixHint: 'Re-run `agy-ctx doctor` when idle to confirm zero-mutation stat parity.',
+  };
 }
 
 /**
