@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-ctx",
+  "displayName": "AGY Context Intelligence",
+  "version": "1.0.0",
+  "description": "Zero-dependency Antigravity context window, token telemetry, cache efficiency, compaction, and subagent intelligence suite.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "agy-ctx contributors",
+    "url": "https://github.com/agy-ctx"
+  },
+  "homepage": "https://github.com/agy-ctx/agy-ctx",
+  "repository": "https://github.com/agy-ctx/agy-ctx",
+  "license": "MIT",
+  "keywords": [
+    "antigravity",
+    "context",
+    "tokens",
+    "telemetry",
+    "statusline",
+    "analytics",
+    "observability"
+  ],
+  "suggestedPrompts": [
+    "Analyze my current Antigravity context window breakdown and compaction headroom",
+    "Inspect token efficiency, prompt cache hit rate, and tool output bloat across recent sessions",
+    "Break down subagent token overhead and model usage for this conversation"
+  ]
+}

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="agy-ctx-logo-title">
+  <title id="agy-ctx-logo-title">AGY Context Intelligence</title>
+  <defs>
+    <linearGradient id="bg-grad" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="arc-primary" x1="24" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="arc-cache" x1="28" y1="96" x2="96" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded container -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg-grad)" stroke="#334155" stroke-width="2"/>
+
+  <!-- Subtle full context ring track -->
+  <circle cx="64" cy="64" r="40" fill="none" stroke="#334155" stroke-width="9" stroke-opacity="0.7"/>
+
+  <!-- Context window primary arc (top-left through right) -->
+  <circle
+    cx="64"
+    cy="64"
+    r="40"
+    fill="none"
+    stroke="url(#arc-primary)"
+    stroke-width="9"
+    stroke-linecap="round"
+    stroke-dasharray="145 252"
+    transform="rotate(-118 64 64)"
+  />
+
+  <!-- Prompt-cache efficiency accent arc (bottom segment) -->
+  <circle
+    cx="64"
+    cy="64"
+    r="40"
+    fill="none"
+    stroke="url(#arc-cache)"
+    stroke-width="9"
+    stroke-linecap="round"
+    stroke-dasharray="56 252"
+    stroke-dashoffset="-166"
+    transform="rotate(-118 64 64)"
+  />
+
+  <!-- Inner telemetry orbit -->
+  <circle cx="64" cy="64" r="25" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="3 5"/>
+
+  <!-- Central 4-point intelligence spark -->
+  <path
+    d="M64 42 C66.2 55 73 61.8 86 64 C73 66.2 66.2 73 64 86 C61.8 73 55 66.2 42 64 C55 61.8 61.8 55 64 42 Z"
+    fill="#F8FAFC"
+  />
+  <circle cx="64" cy="64" r="4.5" fill="#38BDF8"/>
+</svg>
