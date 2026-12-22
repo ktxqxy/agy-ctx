@@ -1,0 +1,24 @@
+{
+  "command": "node",
+  "args": ["server.mjs"],
+  "env": {
+    "NODE_USE_ENV_PROXY": "0"
+  },
+  "restart_policy": "always",
+  "display_name": "AGY Context Monitor",
+  "description": "Read-only Antigravity context window, prompt-cache forensics, compaction economics, and usage telemetry Aux Pane.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "AGY Context Monitor",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Context"
+      }
+    ]
+  }
+}

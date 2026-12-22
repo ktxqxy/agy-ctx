@@ -1,0 +1,27 @@
+{
+  "agy-ctx-context-guard": {
+    "enabled": false,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./src/hooks/guardrail-hook.mjs --event PreInvocation",
+        "timeout": 5
+      }
+    ]
+  },
+  "agy-ctx-reread-guard": {
+    "enabled": false,
+    "PreToolUse": [
+      {
+        "matcher": "read_file|view_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./src/hooks/guardrail-hook.mjs --event PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
