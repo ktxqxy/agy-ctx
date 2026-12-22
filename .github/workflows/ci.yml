@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }} / Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: ['22', '24']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Verify Node.js runtime >= 22.13.0
+        run: node -e "const [maj, min] = process.versions.node.split('.').map(Number); if (maj < 22 || (maj === 22 && min < 13)) process.exit(1); console.log('Node.js v' + process.versions.node);"
+
+      - name: Run static invariant gate
+        run: node scripts/check-invariants.mjs
+
+      - name: Run full zero-dependency test suite
+        run: node --test tests/*.test.mjs
+
+      - name: Verify release ZIP packager (dry-run)
+        run: node scripts/package-release.mjs --dry-run --json
+
+      - name: Isolated HOME install -> doctor -> uninstall (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+
+          HOME="$TMP_HOME" ./install.sh --style pills --lines auto --json
+          test -e "$TMP_HOME/.gemini/config/plugins/agy-ctx/plugin.json"
+          test -f "$TMP_HOME/.gemini/antigravity-cli/settings.json"
+
+          HOME="$TMP_HOME" node bin/agy-ctx.mjs doctor --home "$TMP_HOME" --json > "$TMP_HOME/doctor.json"
+          node -e "const fs = require('node:fs'); const r = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); const sl = r.checks.find((c) => c.id === 'statusline-config'); if (!r.ok || !sl || sl.status !== 'pass') { console.error(r); process.exit(1); }" "$TMP_HOME/doctor.json"
+
+          HOME="$TMP_HOME" ./install.sh --uninstall --json
+          test ! -e "$TMP_HOME/.gemini/config/plugins/agy-ctx"
+          test ! -f "$TMP_HOME/.gemini/antigravity-cli/settings.json"
+
+      - name: Isolated HOME install -> doctor -> uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tmpHome = Join-Path $env:RUNNER_TEMP ("agy-ctx-ci-" + [System.Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $tmpHome -Force | Out-Null
+          try {
+            & ./install.ps1 -HomeDir $tmpHome -Style pills -Lines auto -Json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $pluginManifest = Join-Path $tmpHome '.gemini\config\plugins\agy-ctx\plugin.json'
+            $settingsFile = Join-Path $tmpHome '.gemini\antigravity-cli\settings.json'
+            if (-not (Test-Path -LiteralPath $pluginManifest)) { throw 'Plugin manifest missing after install' }
+            if (-not (Test-Path -LiteralPath $settingsFile)) { throw 'settings.json missing after install' }
+
+            $doctorJson = Join-Path $tmpHome 'doctor.json'
+            & node bin/agy-ctx.mjs doctor --home $tmpHome --json | Out-File -FilePath $doctorJson -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            & node -e "const fs = require('node:fs'); const r = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); const sl = r.checks.find((c) => c.id === 'statusline-config'); if (!r.ok || !sl || sl.status !== 'pass') { console.error(r); process.exit(1); }" $doctorJson
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            & ./install.ps1 -Uninstall -HomeDir $tmpHome -Json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $pluginDir = Join-Path $tmpHome '.gemini\config\plugins\agy-ctx'
+            if (Test-Path -LiteralPath $pluginDir) { throw 'Plugin directory still present after uninstall' }
+            if (Test-Path -LiteralPath $settingsFile) { throw 'settings.json still present after uninstall' }
+          } finally {
+            Remove-Item -LiteralPath $tmpHome -Recurse -Force -ErrorAction SilentlyContinue
+          }

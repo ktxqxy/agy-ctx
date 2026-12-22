@@ -1,0 +1,83 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in agy-ctx
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue with **agy-ctx**!
+
+        **Privacy reminder:** Never paste OAuth tokens, API keys, personal email addresses, raw personal home paths, or private conversation transcripts into GitHub issues. Use redacted output or synthetic examples only.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Provide a concise description of the bug and what you expected to happen instead.
+      placeholder: Describe the unexpected behavior...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected Surface
+      options:
+        - CLI (context / usage / cache / audit / export / doctor)
+        - /statusline
+        - Interactive TUI (agy-ctx tui)
+        - Native Aux Pane / Sidecar (agy-ctx serve)
+        - Optional Guardrail Hooks (hooks.json)
+        - Installer / Uninstaller / Release Package
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: agy-ctx & Node.js Version
+      description: Output of `agy-ctx --version` and `node --version`
+      placeholder: e.g., agy-ctx v1.0.0 / Node v22.14.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - WSL2
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Exact command(s) or actions that reproduce the issue.
+      placeholder: |
+        1. Run `agy-ctx ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Redacted Diagnostics (`agy-ctx doctor`)
+      description: Optional output of `agy-ctx doctor` with any personal paths or identifiers removed.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy-confirm
+    attributes:
+      label: Privacy Checklist
+      options:
+        - label: I have confirmed this report contains no OAuth tokens, API keys, personal email addresses, or private conversation transcripts.
+          required: true

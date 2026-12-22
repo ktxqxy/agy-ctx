@@ -1,0 +1,53 @@
+name: Feature Request
+description: Suggest a new feature, metric, or workflow improvement for agy-ctx
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **agy-ctx**!
+        Remember our core principles: **zero runtime dependencies**, **strictly read-only host safety**, **loopback-only local serving**, and **privacy-first defaults**.
+
+        **Privacy reminder:** Please do not attach personal tokens, emails, raw user paths, or private conversation transcripts.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What context, cache, token, or observability problem are you trying to solve?
+      placeholder: Describe the workflow gap or telemetry question...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the ideal CLI flag, statusline indicator, TUI view, Aux Pane widget, or export format.
+      placeholder: Share your proposed design or example output...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Core Analytics / Telemetry Engine
+        - CLI Commands & Exporters
+        - /statusline Renderer
+        - Interactive TUI
+        - Aux Pane Web UI / Sidecar
+        - Skills / Optional Guardrails
+        - Installer / Packaging / Docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Optional workarounds or alternative designs you considered.
+    validations:
+      required: false

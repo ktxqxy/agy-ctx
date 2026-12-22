@@ -1,0 +1,45 @@
+# agy-ctx
+
+> Zero-dependency, strictly read-only Antigravity Context & Token Intelligence Suite (v1.0.0) delivering context window 10-dimension apportionment, prompt-cache forensics & adaptive MLE TTL, LangWatch compaction economics & 10-turn ROI, cross-session usage ledgers, subagent rollups, `/statusline`, 4-tab ANSI TUI, native Aux Pane Web UI, Agent Skills, and opt-in hooks.
+
+## Runtime & Invariants
+
+- **Node.js**: `>=22.13.0` (ESM, uses built-in `node:sqlite`, `node:http`, `node:util`, `node:crypto`, `node:test`).
+- **Runtime Dependencies**: `0` (`package.json` `"dependencies": {}`). No `npm install` needed.
+- **Extra LLM Tokens**: `0` by default. Passive surfaces read local files out-of-band; bundled hooks in `hooks.json` ship with `"enabled": false`.
+- **Host Safety**: Strictly read-only on Antigravity `.db` files (immutable URI + stat check, or bounded `<=256 MiB` temporary WAL staging with `PRAGMA query_only = ON`). Never modifies `app.asar`, never injects CDP, never makes external network calls, and binds HTTP/SSE strictly to loopback (`127.0.0.1`, `localhost`, or `::1`).
+- **Privacy**: `/statusline` strips `session_id`, `conversation_id`, `transcript_path`, and `email` on parse. SQLite decoders measure text lengths only and never copy raw conversation text. Never echo personal home paths, usernames, emails, or OAuth tokens.
+
+## Core CLI Commands (Prefer `--json` for Agents)
+
+All commands support global flags: `--json`, `--lang <en|zh>`, `--currency <code>`, `--ascii`, `--no-color`, `--home <dir>`, `--data-dir <dir>` (repeatable), `-h/--help`, `-v/--version`.
+
+- `agy-ctx doctor [--check-quota] [--json]` — 9-point read-only runtime, data-root, manifest, statusline, and WAL zero-mutation health check.
+- `agy-ctx context --json [--session <id>] [--workspace <dir>] [--hogs] [--compact-econ] [--subagents]` — Session context window, `dataSource`/`budgetSource` provenance, 10-dimension breakdown (`sum === usedTokens`), top hogs, duplicate file reads, orchestrator split, compaction economics (`T*`, band, recommendation, ROI), and subagent rollup.
+- `agy-ctx usage --json [--range session|today|24h|7d|30d|daily|weekly|monthly|all] [--since <date>] [--until <date>] [--by model|workspace|session|source|day] [--model <f>] [--workspace <f>] [--source cli|desktop|ide|custom] [--heatmap] [--quota] [--cache-dir <dir>]` — Cross-session token ledger, 5-period summary, multi-currency cost, Tukey IQR streaming TPS & TTFT P50/P90, 52-week heatmap, and optional quota pace.
+- `agy-ctx cache --json [--session <id>] [--ttl-override <sec>] [--events] [--survival]` — Prompt-cache hit rate, efficiency score, warmth countdown, adaptive per-model MLE TTL, 11-cause attribution, break events, and 8-bucket survival curve.
+- `agy-ctx audit skills --json [--workspace <dir>]` (or `audit startup`) — Turn-0 always-on startup tax (workspace instructions, always-on rules, `SKILL.md` index, enabled MCP schemas) vs on-demand skill bodies & conditional rules.
+- `agy-ctx statusline [--style pills|lines|classic] [--lines auto|1|2] [--width <cols>] [--live] [--session <id>]` — Adaptive `<30ms` stdin `/statusline` renderer (or `--live` local snapshot mode).
+- `agy-ctx tui [--session <id>] [--range <r>] [--once] [--width <cols>] [--height <rows>]` — 4-Tab interactive ANSI terminal dashboard (`1:Context`, `2:Usage`, `3:Cache`, `4:Audit & Agents`).
+- `agy-ctx serve [--host 127.0.0.1|localhost|::1] [--port 3847] [--open]` — Loopback-only HTTP/SSE live monitor server (`/`, `/health`, `/api/sessions`, `/api/snapshot`, `/api/usage`, `/api/audit`, `/api/export`, `/api/events`).
+- `agy-ctx export [--format json|csv|md] [--scope session|usage|all] [--range <r>] [--session <id>] [--by <dim>] [--out <file>]` — Export structured JSON, RFC 4180 CSV, or bilingual Markdown reports.
+
+## Plugin Lifecycle & Verification
+
+- Install plugin & `/statusline`: `node scripts/install.mjs install --plugin --statusline` (or `agy-ctx install --plugin --statusline`; add `--dry-run` to preview).
+- Cross-platform bootstrap: `bash install.sh` (macOS/Linux) or `./install.ps1` (Windows PowerShell; installs plugin + `/statusline` by default, pass `-NoStatusline` / `--no-statusline` to skip, or `-Uninstall` / `--uninstall` to remove).
+- Strict plugin validation: `agy plugin validate --strict .`
+- Uninstall cleanly: `node scripts/install.mjs uninstall --plugin --statusline` (or `agy-ctx uninstall --plugin --statusline`).
+- Run invariant audit & tests: `node scripts/check-invariants.mjs` and `node --test tests/*.test.mjs`.
+
+## Documentation Index
+
+- [README (English)](./README.md): Project overview, feature matrix, quick start, and CLI table.
+- [README (简体中文)](./README.zh-CN.md): Simplified Chinese overview and quick start.
+- [Technical Specification (As-Built)](./docs/specs/2026-12-22-agy-ctx-spec.md): Authoritative engineering specification, schemas, API contracts, formulas, and acceptance gates.
+- [User & Power-User Manual](./docs/MANUAL.md): Exact metric formulas, provenance rules, compaction economics, cache forensics, `/statusline`, TUI keybindings, and opt-in hooks.
+- [Architecture & Contributor Guide](./docs/ARCHITECTURE.md): Module layering, WAL-safe SQLite snapshotting, Protobuf wire decoding, fork deduplication, and extension patterns.
+- [Security & Privacy Policy](./SECURITY.md): Threat model, loopback/CSP/token hardening, WAL safety, and PII stripping guarantees.
+- [Contributing Guide](./CONTRIBUTING.md): Development setup, coding invariants, test commands, and PR checklist.
+- [Changelog](./CHANGELOG.md): Release notes (`v1.0.0`).
+- [MIT License](./LICENSE): Open-source license.
