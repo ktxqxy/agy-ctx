@@ -267,7 +267,14 @@ describe('sidecar HTTP REST, static security & SSE integration', () => {
       'utf8',
     );
     fs.writeFileSync(outsideSecretFile, 'TOP-SECRET-DO-NOT-SERVE\n', 'utf8');
-    fs.symlinkSync(outsideSecretFile, path.join(syntheticPublicDir, 'escape-link.txt'));
+    try {
+      fs.symlinkSync(outsideSecretFile, path.join(syntheticPublicDir, 'escape-link.txt'));
+    } catch (err) {
+      // Non-elevated Windows environments without Developer Mode reject file symlinks with EPERM.
+      if (process.platform !== 'win32' || (err?.code !== 'EPERM' && err?.code !== 'EACCES')) {
+        throw err;
+      }
+    }
 
     appData = createSyntheticAppDataDir(path.join(syntheticHome, '.gemini'), {
       baseTimeMs,
@@ -1002,10 +1009,19 @@ describe('Antigravity Host Sidecar dual-mode (SDK + UI token HTTP fallback)', ()
     assert.equal(health.statusCode, 200);
     assert.equal(JSON.parse(health.body).ok, true);
 
-    const exitCode = await new Promise((resolve) => {
-      child.once('exit', (code) => resolve(code));
+    const exitResult = await new Promise((resolve) => {
+      child.once('exit', (code, signal) => resolve({ code, signal }));
       child.kill('SIGTERM');
     });
-    assert.equal(exitCode, 0);
+    if (process.platform === 'win32') {
+      // On Windows, child.kill('SIGTERM') invokes TerminateProcess (code=null, signal='SIGTERM')
+      // because POSIX SIGTERM handlers cannot be delivered across processes.
+      assert.ok(
+        exitResult.code === 0 || exitResult.signal === 'SIGTERM',
+        `Expected clean exit or SIGTERM termination on Windows, got code=${exitResult.code} signal=${exitResult.signal}`,
+      );
+    } else {
+      assert.equal(exitResult.code, 0);
+    }
   });
 });

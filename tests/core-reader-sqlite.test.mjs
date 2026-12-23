@@ -571,7 +571,9 @@ describe('protobuf wire codec', () => {
 describe('sqlite-reader WAL-safe read-only decoding', () => {
   it('reads journal-free DB in immutable mode without mutating source file and decodes full schema', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agy-ctx-test-imm-'));
-    const dbPath = join(dir, 'conv #1 test?.db');
+    // Windows NTFS forbids '?' in filenames; still test URI-sensitive '#', '%', and spaces on win32.
+    const dbFileName = process.platform === 'win32' ? 'conv #1 test%20space.db' : 'conv #1 test?.db';
+    const dbPath = join(dir, dbFileName);
     try {
       const writer = new DatabaseSync(dbPath);
       createConversationSchema(writer);
