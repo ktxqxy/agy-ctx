@@ -910,8 +910,11 @@ function checkManifestAndComponents(repoRoot) {
     }
   }
 
-  // 4c. hooks.json (valid JSON, EVERY top-level hook has enabled: false)
+  // 4c. hooks.json (valid JSON, explicit boolean `enabled`, referenced local scripts exist,
+  //     and legacy opt-in guardrails stay `enabled: false`)
   const hooksPath = path.join(repoRoot, 'hooks.json');
+  const LEGACY_OPT_IN_HOOKS = new Set(['agy-ctx-context-guard', 'agy-ctx-reread-guard']);
+  const DEFAULT_ON_COPILOT_HOOKS = new Set(['agy-ctx-shortcut', 'agy-ctx-governor']);
   try {
     const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
     if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
@@ -922,11 +925,44 @@ function checkManifestAndComponents(repoRoot) {
         violations.push({ file: 'hooks.json', message: 'hooks.json must define at least one hook entry' });
       }
       for (const [hookName, cfg] of entries) {
-        if (!cfg || typeof cfg !== 'object' || cfg.enabled !== false) {
+        if (!cfg || typeof cfg !== 'object' || typeof cfg.enabled !== 'boolean') {
           violations.push({
             file: 'hooks.json',
-            message: `Hook "${hookName}" must ship with "enabled": false strictly`,
+            message: `Hook "${hookName}" must define an explicit boolean "enabled" field`,
           });
+          continue;
+        }
+        if (LEGACY_OPT_IN_HOOKS.has(hookName) && cfg.enabled !== false) {
+          violations.push({
+            file: 'hooks.json',
+            message: `Legacy opt-in hook "${hookName}" must ship with "enabled": false`,
+          });
+        } else if (!DEFAULT_ON_COPILOT_HOOKS.has(hookName) && cfg.enabled !== false) {
+          violations.push({
+            file: 'hooks.json',
+            message: `Unrecognized hook "${hookName}" must ship with "enabled": false`,
+          });
+        }
+
+        // Verify every referenced relative ./src/... command script exists on disk
+        for (const [evtKey, evtList] of Object.entries(cfg)) {
+          if (evtKey === 'enabled' || !Array.isArray(evtList)) continue;
+          const handlers = evtList.flatMap((item) =>
+            Array.isArray(item?.hooks) ? item.hooks : [item],
+          );
+          for (const h of handlers) {
+            const cmd = typeof h?.command === 'string' ? h.command : '';
+            const relMatch = cmd.match(/\b(\.\/[^\s"']+\.mjs)\b/);
+            if (relMatch) {
+              const targetAbs = path.resolve(repoRoot, relMatch[1]);
+              if (!fs.existsSync(targetAbs)) {
+                violations.push({
+                  file: 'hooks.json',
+                  message: `Hook "${hookName}" references missing script "${relMatch[1]}"`,
+                });
+              }
+            }
+          }
         }
       }
     }
@@ -991,7 +1027,7 @@ function checkManifestAndComponents(repoRoot) {
     status: violations.length === 0 ? 'pass' : 'fail',
     detail:
       violations.length === 0
-        ? 'plugin.json, sidecar.json (Aux Pane), hooks.json (all disabled), skills/*/SKILL.md verified'
+        ? 'plugin.json, sidecar.json (Aux Pane), hooks.json (copilot default-on + legacy opt-in), skills/*/SKILL.md verified'
         : `${violations.length} manifest/component violation(s)`,
     violations,
   };

@@ -2174,6 +2174,7 @@ export async function runCli(argv = [], io = {}) {
             ...discoveryOpts,
             statusline: Boolean(flags.statusline),
             plugin: Boolean(flags.plugin),
+            withMcp: Boolean(flags['with-mcp']),
             dryRun: Boolean(flags['dry-run']),
             force: Boolean(flags.force),
             yes: Boolean(flags.yes),

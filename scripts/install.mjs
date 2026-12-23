@@ -289,8 +289,11 @@ function resolveTargets(options = {}) {
  */
 function resolveInstallPaths(homeDir) {
   const geminiDir = path.join(homeDir, '.gemini');
-  const pluginParentDir = path.join(geminiDir, 'config', 'plugins');
+  const configDir = path.join(geminiDir, 'config');
+  const pluginParentDir = path.join(configDir, 'plugins');
   const pluginDest = path.join(pluginParentDir, 'agy-ctx');
+  const mcpConfigPath = path.join(configDir, 'mcp_config.json');
+  const mcpBackupPath = path.join(configDir, 'mcp_config.json.agy-ctx.bak');
   const cliConfigDir = path.join(geminiDir, 'antigravity-cli');
   const settingsPath = path.join(cliConfigDir, 'settings.json');
   const backupPath = path.join(cliConfigDir, 'settings.json.agy-ctx.bak');
@@ -299,14 +302,23 @@ function resolveInstallPaths(homeDir) {
 
   return {
     geminiDir,
+    configDir,
     pluginParentDir,
     pluginDest,
+    mcpConfigPath,
+    mcpBackupPath,
     cliConfigDir,
     settingsPath,
     backupPath,
     markerPath,
     cacheDir,
   };
+}
+
+function isAgyCtxMcpEntry(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  const args = Array.isArray(entry.args) ? entry.args.join(' ') : '';
+  return args.includes('agy-ctx-mcp.mjs');
 }
 
 /**
@@ -354,6 +366,7 @@ export function install(options = {}) {
   }
 
   const ascii = Boolean(safeOpts.ascii);
+  const withMcp = Boolean(safeOpts.withMcp ?? safeOpts['with-mcp']);
   const dryRun = Boolean(safeOpts.dryRun ?? safeOpts['dry-run']);
   const platform = typeof safeOpts.platform === 'string' ? safeOpts.platform : process.platform;
   const preferCopy = Boolean(safeOpts.copy) || platform === 'win32';
@@ -476,6 +489,73 @@ export function install(options = {}) {
     }
   }
 
+  // 2b. Optionally register opt-in read-only MCP server (`--with-mcp`)
+  let mcpChanged = false;
+  let mcpBackupCreated = false;
+  let mcpScriptPath = null;
+  let createdMcpConfigFile = existingMarker?.createdMcpConfigFile ?? false;
+  let hadPreviousMcpEntry = existingMarker?.hadPreviousMcpEntry ?? false;
+  let previousMcpEntry = existingMarker ? cloneJson(existingMarker.previousMcpEntry ?? null) : null;
+
+  if (withMcp) {
+    mcpScriptPath =
+      targetPlugin && pluginMethod === 'copy'
+        ? path.join(paths.pluginDest, 'src', 'mcp', 'agy-ctx-mcp.mjs')
+        : path.join(repoRoot, 'src', 'mcp', 'agy-ctx-mcp.mjs');
+
+    const existingMcp = readJsonObjectFile(paths.mcpConfigPath);
+    const hasExistingMarkerMcp = Boolean(existingMarker?.mcpInstalled);
+    const currentServers =
+      existingMcp.data &&
+      typeof existingMcp.data.mcpServers === 'object' &&
+      existingMcp.data.mcpServers &&
+      !Array.isArray(existingMcp.data.mcpServers)
+        ? existingMcp.data.mcpServers
+        : {};
+
+    if (!hasExistingMarkerMcp) {
+      createdMcpConfigFile = !existingMcp.exists;
+      if (Object.prototype.hasOwnProperty.call(currentServers, 'agy_ctx')) {
+        hadPreviousMcpEntry = true;
+        previousMcpEntry = cloneJson(currentServers.agy_ctx);
+      } else {
+        hadPreviousMcpEntry = false;
+        previousMcpEntry = null;
+      }
+    }
+
+    const mcpBackupExists = fileExists(paths.mcpBackupPath);
+    const shouldBackupMcp = existingMcp.exists && !mcpBackupExists;
+
+    if (dryRun) {
+      if (shouldBackupMcp) {
+        actions.push(`[dry-run] Backup ${paths.mcpConfigPath} -> ${paths.mcpBackupPath}`);
+      }
+      actions.push(`[dry-run] Register opt-in MCP server "agy_ctx" in ${paths.mcpConfigPath}`);
+      mcpChanged = true;
+    } else {
+      fs.mkdirSync(paths.configDir, { recursive: true });
+      if (shouldBackupMcp) {
+        fs.copyFileSync(paths.mcpConfigPath, paths.mcpBackupPath);
+        mcpBackupCreated = true;
+        actions.push(`Backed up existing mcp_config.json to ${paths.mcpBackupPath}`);
+      }
+      const nextMcp = existingMcp.data ? { ...existingMcp.data } : {};
+      const nextServers =
+        nextMcp.mcpServers && typeof nextMcp.mcpServers === 'object' && !Array.isArray(nextMcp.mcpServers)
+          ? { ...nextMcp.mcpServers }
+          : {};
+      nextServers.agy_ctx = {
+        command: nodeBin,
+        args: [mcpScriptPath],
+      };
+      nextMcp.mcpServers = nextServers;
+      fs.writeFileSync(paths.mcpConfigPath, `${JSON.stringify(nextMcp, null, 2)}\n`, 'utf8');
+      mcpChanged = true;
+      actions.push(`Registered opt-in MCP server "agy_ctx" in ${paths.mcpConfigPath}`);
+    }
+  }
+
   // 3. Persist install state marker <homeDir>/.gemini/antigravity-cli/.agy-ctx-install.json
   const markerPayload = {
     version,
@@ -487,11 +567,16 @@ export function install(options = {}) {
     createdSettingsFile,
     hadPreviousStatusLine,
     previousStatusLine,
+    mcpInstalled: withMcp ? true : Boolean(existingMarker?.mcpInstalled),
+    mcpConfigPath: paths.mcpConfigPath,
+    createdMcpConfigFile,
+    hadPreviousMcpEntry,
+    previousMcpEntry,
   };
 
   if (dryRun) {
     actions.push(`[dry-run] Write install marker ${paths.markerPath}`);
-  } else if (targetPlugin || targetStatusline) {
+  } else if (targetPlugin || targetStatusline || withMcp) {
     fs.mkdirSync(paths.cliConfigDir, { recursive: true });
     fs.writeFileSync(paths.markerPath, `${JSON.stringify(markerPayload, null, 2)}\n`, 'utf8');
     actions.push(`Wrote install marker ${paths.markerPath}`);
@@ -520,6 +605,14 @@ export function install(options = {}) {
       lines,
       ascii,
       changed: statuslineChanged,
+    },
+    mcp: {
+      requested: withMcp,
+      configPath: paths.mcpConfigPath,
+      backupPath: paths.mcpBackupPath,
+      backupCreated: mcpBackupCreated,
+      scriptPath: mcpScriptPath,
+      changed: mcpChanged,
     },
     markerPath: paths.markerPath,
     marker: markerPayload,
@@ -648,6 +741,65 @@ export function uninstall(options = {}) {
     }
   }
 
+  // 2b. Revert opt-in MCP entry in mcp_config.json if installed
+  let mcpChanged = false;
+  let mcpBackupRemoved = false;
+  const targetMcp = targetPlugin || Boolean(safeOpts.withMcp ?? safeOpts['with-mcp']);
+  const mcpBackupExists = fileExists(paths.mcpBackupPath);
+
+  if (targetMcp && fileExists(paths.mcpConfigPath)) {
+    const existingMcp = readJsonObjectFile(paths.mcpConfigPath);
+    const currentMcp = existingMcp.data ? { ...existingMcp.data } : {};
+    const currentServers =
+      currentMcp.mcpServers && typeof currentMcp.mcpServers === 'object' && !Array.isArray(currentMcp.mcpServers)
+        ? { ...currentMcp.mcpServers }
+        : null;
+
+    if (currentServers && Object.prototype.hasOwnProperty.call(currentServers, 'agy_ctx')) {
+      const managedByUs = Boolean(marker?.mcpInstalled) || isAgyCtxMcpEntry(currentServers.agy_ctx);
+      if (managedByUs) {
+        let shouldDeleteMcpFile = false;
+        if (marker?.hadPreviousMcpEntry === true && marker.previousMcpEntry !== undefined) {
+          currentServers.agy_ctx = cloneJson(marker.previousMcpEntry);
+          currentMcp.mcpServers = currentServers;
+        } else {
+          delete currentServers.agy_ctx;
+          currentMcp.mcpServers = currentServers;
+          const remainingServers = Object.keys(currentServers).length;
+          const remainingTopKeys = Object.keys(currentMcp).filter((k) => k !== 'mcpServers').length;
+          if (remainingServers === 0 && remainingTopKeys === 0 && marker?.createdMcpConfigFile === true) {
+            shouldDeleteMcpFile = true;
+          }
+        }
+
+        if (shouldDeleteMcpFile) {
+          if (dryRun) {
+            actions.push(`[dry-run] Remove empty ${paths.mcpConfigPath}`);
+          } else {
+            fs.unlinkSync(paths.mcpConfigPath);
+            actions.push(`Removed ${paths.mcpConfigPath} (created by agy-ctx and now empty)`);
+          }
+        } else if (dryRun) {
+          actions.push(`[dry-run] Remove opt-in MCP server "agy_ctx" from ${paths.mcpConfigPath}`);
+        } else {
+          fs.writeFileSync(paths.mcpConfigPath, `${JSON.stringify(currentMcp, null, 2)}\n`, 'utf8');
+          actions.push(`Removed opt-in MCP server "agy_ctx" from ${paths.mcpConfigPath}`);
+        }
+        mcpChanged = true;
+      }
+    }
+  }
+
+  if (targetMcp && !keepBackup && mcpBackupExists) {
+    if (dryRun) {
+      actions.push(`[dry-run] Remove backup ${paths.mcpBackupPath}`);
+    } else {
+      fs.unlinkSync(paths.mcpBackupPath);
+      actions.push(`Removed backup ${paths.mcpBackupPath}`);
+    }
+    mcpBackupRemoved = true;
+  }
+
   // 3. Clean up backup, marker, and empty cache directory
   let backupRemoved = false;
   if (targetStatusline && !keepBackup && backupExists) {
@@ -709,7 +861,7 @@ export function uninstall(options = {}) {
   }
 
   const alreadyUninstalled =
-    !pluginRemoved && !statuslineChanged && !backupRemoved && !markerRemoved && !cacheCleaned;
+    !pluginRemoved && !statuslineChanged && !mcpChanged && !backupRemoved && !mcpBackupRemoved && !markerRemoved && !cacheCleaned;
 
   return {
     ok: true,
@@ -727,6 +879,12 @@ export function uninstall(options = {}) {
       restoredPrevious,
       removedSettingsFile,
       changed: statuslineChanged,
+    },
+    mcp: {
+      requested: targetMcp,
+      configPath: paths.mcpConfigPath,
+      changed: mcpChanged,
+      backupRemoved: mcpBackupRemoved,
     },
     backupRemoved,
     markerRemoved,
@@ -753,6 +911,7 @@ function renderInstallHelp(lang = 'en') {
       '  --lines <auto|1|2>             状态栏行数模式 (默认: auto)',
       '  --ascii                        状态栏启用纯 ASCII 输出',
       '  --no-statusline                仅注册插件，不修改 settings.json 状态栏',
+      '  --with-mcp                     可选注册只读 agy_ctx MCP 工具（默认关闭）',
       '  --plugin                       仅处理插件注册/卸载',
       '  --statusline                   仅处理状态栏配置/卸载',
       '  --copy                         以目录复制代替符号链接',
@@ -775,6 +934,7 @@ function renderInstallHelp(lang = 'en') {
     '  --lines <auto|1|2>             Statusline line mode (default: auto)',
     '  --ascii                        Use ASCII-only statusline output',
     '  --no-statusline                Register plugin only; skip settings.json statusLine',
+    '  --with-mcp                     Opt-in register read-only agy_ctx MCP server (default: off)',
     '  --plugin                       Target plugin registration only',
     '  --statusline                   Target statusline settings only',
     '  --copy                         Copy plugin directory instead of symlinking',
@@ -799,6 +959,7 @@ function parseInstallArgv(argv) {
     lines: 'auto',
     ascii: false,
     noStatusline: false,
+    withMcp: false,
     plugin: false,
     statusline: false,
     all: false,
@@ -828,6 +989,10 @@ function parseInstallArgv(argv) {
     }
     if (token === '--no-statusline') {
       opts.noStatusline = true;
+      continue;
+    }
+    if (token === '--with-mcp') {
+      opts.withMcp = true;
       continue;
     }
     if (token === '--statusline') {
@@ -952,6 +1117,13 @@ function formatSummary(result, lang = 'en') {
         );
       }
     }
+    if (result.mcp?.requested) {
+      lines.push(
+        isZh
+          ? `  • 可选 MCP (agy_ctx): ${result.mcp.configPath}`
+          : `  • Opt-in MCP (agy_ctx): ${result.mcp.configPath}`,
+      );
+    }
   } else {
     if (result.alreadyUninstalled) {
       lines.push(
@@ -1006,6 +1178,7 @@ export async function runInstallCli(argvOrOptions = [], io = {}) {
       lines: argvOrOptions.lines ?? 'auto',
       ascii: Boolean(argvOrOptions.ascii),
       noStatusline: Boolean(argvOrOptions.noStatusline ?? argvOrOptions['no-statusline']),
+      withMcp: Boolean(argvOrOptions.withMcp ?? argvOrOptions['with-mcp']),
       plugin: Boolean(argvOrOptions.plugin),
       statusline: Boolean(argvOrOptions.statusline),
       all: Boolean(argvOrOptions.all),

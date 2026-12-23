@@ -70,6 +70,9 @@ const EXECUTABLE_PATHS = new Set([
   'bin/agy-ctx.mjs',
   'install.sh',
   'scripts/install.mjs',
+  'src/hooks/shortcut-hook.mjs',
+  'src/hooks/governor-stop-hook.mjs',
+  'src/mcp/agy-ctx-mcp.mjs',
 ]);
 
 /**

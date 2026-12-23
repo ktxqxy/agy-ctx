@@ -60,7 +60,7 @@ Host Antigravity conversation databases (`conversations/*.db`, `conversation_sum
 If you discover a security vulnerability, privacy leak, path-traversal bypass, or SQLite write-safety issue in `agy-ctx`:
 
 1. **Do not open a public issue** containing exploit details or real personal telemetry.
-2. Report privately via **GitHub Security Advisories** ("Report a vulnerability" under the repository's **Security** tab at `https://github.com/agy-ctx/agy-ctx/security/advisories/new`).
+2. Report privately via **GitHub Security Advisories** ("Report a vulnerability" under the repository's **Security** tab at `https://github.com/ktxqxy/agy-ctx/security/advisories/new`).
 3. Include:
    - Affected component (e.g., `sidecars/monitor/server.mjs`, `src/cli/statusline.mjs`, `src/core/sqlite-reader.mjs`)
    - Node.js version and OS

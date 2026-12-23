@@ -5,8 +5,8 @@
 <h1 align="center">agy-ctx</h1>
 
 <p align="center">
-  <strong>Antigravity Context &amp; Token Intelligence Suite</strong><br />
-  Zero-dependency, strictly read-only context window analytics, prompt-cache forensics, compaction economics, and cross-session telemetry across Aux Pane Web UI, CLI, <code>/statusline</code>, 4-Tab TUI, Skills, and Opt-In Hooks.
+  <strong>AGY Context Copilot — Context Telemetry, 0-Token Auto-Governor &amp; Handoff Copilot</strong><br />
+  Zero-dependency, strictly read-only context window analytics, 4-dimensional auto-governor (<code>!ctx</code> / <code>!ctx coach</code> / concurrency-safe <code>Stop</code> sentinel), prompt-cache forensics, compaction economics, Aux Pane Web UI, CLI, <code>/statusline</code>, 4-Tab TUI, Skills, and Opt-In MCP.
 </p>
 
 <p align="center">
@@ -31,7 +31,8 @@ Long coding sessions in **Antigravity** (CLI, Desktop, and IDE) burn context and
 
 - **Dual-Source Telemetry Engine**: Combines WAL-safe read-only **SQLite + Protobuf** conversation databases (`conversations/*.db`, `conversation_summaries.db`) with fine-grained **`transcript.jsonl`** streams across `antigravity-cli`, `antigravity` (Desktop), `antigravity-ide`, and custom roots.
 - **Zero `app.asar` / CDP Tampering**: Ships as a native, strict-validated Antigravity plugin + standalone Node.js CLI. Never patches `app.asar`, never injects CDP debuggers, never opens host `.db` files in read-write mode, and makes zero outbound network calls.
-- **Every Surface You Work In**: Native **Aux Pane Web UI** (live SSE Bento dashboard), **CLI** (bilingual EN/ZH + `--json`), ultra-fast **`/statusline`** (`<30ms` stdin path), **4-Tab ANSI TUI**, progressive-disclosure **Skills**, and disabled-by-default **Opt-In Guardrail Hooks**.
+- **Autonomous Context Copilot (`!ctx` + `Stop` Governor)**: Works seamlessly across **Remote Control Web, iOS/Android Mobile, Desktop App, and CLI**. Type `!ctx` / `!ctx detail` / `!ctx m` for instant 0-token telemetry cards, `!ctx coach` for on-demand expert handoff or `/compact` prompt generation, or let the 0-token 4-dimensional **Balanced `Stop` Sentinel** monitor fill pressure, duplicate-read noise, cache churn, and compaction fatigue (strictly respecting `fullyIdle` and root-only guards so running background tasks and subagents are never disrupted).
+- **Every Surface You Work In**: Native **Aux Pane Web UI** (live SSE Bento dashboard), **CLI** (bilingual EN/ZH + `--json`), ultra-fast **`/statusline`** (`<30ms` stdin path), **4-Tab ANSI TUI**, progressive-disclosure **Skills**, default-on 0-token **Context Copilot Hooks**, and opt-in **Read-Only MCP Server** (`--with-mcp`).
 - **Zero Runtime Dependencies**: Pure Node.js `>=22.13` ESM using only built-in modules (`node:sqlite`, `node:http`, `node:util`, `node:crypto`, `node:fs`, etc.). Zero `npm install` bloat.
 
 ---
@@ -114,7 +115,8 @@ flowchart TB
 | **Prompt-Cache Forensics** | **11-Cause Priority Attribution** (7 primary operational causes + structural & meta causes: compaction, model switch, rewind, skill load, tool schema change, plan mode, system message, error/retry, TTL expired, likely TTL expired, provider eviction), **Adaptive Time-Decayed MLE TTL** (14-day half-life logistic survival + log-normal prior), **8-Bucket Survival Curve** (`0-1m` to `>15m`), live **Warmth Countdown** (`warm` / `cooling` / `expired`), and composite efficiency score. |
 | **Multi-Period Usage, Speed & Cost** | Cross-root incremental ledger (`(filePath, mtimeMs, sizeBytes)` cache + **90-day archive rollup**), fork-clone deduplication & checkpoint separation, **5-Period Quick Summary** (`today` / `week` / `month` / `year` / `allTime`), **4D+ Breakdowns** (model, workspace, session, source, day, week, month, parent vs subagent), **52-Week Quartile Heatmap**, **Buffered Tail Flush** filtering + **Tukey 1.5x IQR** streaming TPS & TTFT P50/P90, **Multi-Currency Pricing** (11 built-in currencies + custom FX/rate overrides), and optional `agy usage --json` **Quota Pace & Exhaustion Forecast**. |
 | **Subagent Tree & Runaway Alerts** | Recursive parent-child-nested subagent rollup (cycle-safe, max depth 6) with overhead share and automated runaway alerts (`HIGH_CONTEXT_FILL`, `EXCESSIVE_TURNS`, `LOW_CACHE_HIT`, `DEEP_NESTING`, `HIGH_ERROR_RATE`). |
-| **Multi-Surface Delivery** | Native **Aux Pane Web UI** (`sidecar_sdk` + loopback `127.0.0.1` HTTP/SSE fallback, zero frameworks, Auto/Dark/Light theme, EN/ZH), full **CLI** with JSON/RFC 4180 CSV/Bilingual Markdown exports, **`/statusline`** (`pills`/`lines`/`classic`, CJK-aware, `<30ms` stdin path), **4-Tab ANSI TUI** (`--once` CI-friendly), **2 Bundled Skills**, and **2 Opt-In Guardrail Hooks** (default OFF). |
+| **Context Copilot & Auto-Governor** | 0-token chat shortcuts (`!ctx`, `!ctx detail`, `!ctx m` for iOS plain-text fallback, `!ctx <id>`), on-demand `!ctx coach` expert diagnosis, mid-turn 85% non-terminating soft-brake, and a concurrency-safe `Stop` sentinel (`fullyIdle` + root-only + bucket hysteresis) that automatically recommends **Clean Handoff** (one-click new-chat prompt) vs **Targeted `/compact`** (one-click custom `/compact ...` instruction). |
+| **Multi-Surface Delivery** | Native **Aux Pane Web UI** (`sidecar_sdk` + loopback `127.0.0.1` HTTP/SSE fallback, zero frameworks, Auto/Dark/Light theme, EN/ZH), full **CLI** with JSON/RFC 4180 CSV/Bilingual Markdown exports, **`/statusline`** (`pills`/`lines`/`classic`, CJK-aware, `<30ms` stdin path), **4-Tab ANSI TUI** (`--once` CI-friendly), **2 Bundled Skills**, **Context Copilot Hooks**, and an **Opt-In Read-Only MCP Server** (`--with-mcp`). |
 
 ---
 
@@ -131,25 +133,28 @@ Install directly as an Antigravity plugin (enables the native **AGY Context Moni
 
 ```bash
 # Clone the repository
-git clone https://github.com/agy-ctx/agy-ctx.git
+git clone https://github.com/ktxqxy/agy-ctx.git
 cd agy-ctx
 
 # Validate strict plugin compliance (0 errors, 0 warnings)
 agy plugin validate --strict .
 
-# Install plugin + optional /statusline wiring via built-in installer
+# Install plugin (Copilot Hooks + Aux Pane + Skills) + /statusline
 node scripts/install.mjs install --plugin --statusline
+
+# Optional: also register the read-only agy_ctx MCP server (default: off)
+node scripts/install.mjs install --plugin --statusline --with-mcp
 ```
 
 Or use the one-line platform bootstrap installers:
 
 ```bash
-# macOS / Linux
+# macOS / Linux (append --with-mcp to also enable the opt-in MCP server)
 bash install.sh --plugin --statusline
 ```
 
 ```powershell
-# Windows (PowerShell) — installs plugin + /statusline by default (pass -NoStatusline to skip)
+# Windows (PowerShell) — installs plugin + /statusline by default (pass -WithMcp for opt-in MCP, -NoStatusline to skip)
 ./install.ps1 -Style pills -Lines auto
 ```
 

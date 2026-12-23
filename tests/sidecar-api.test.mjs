@@ -301,7 +301,7 @@ describe('sidecar HTTP REST, static security & SSE integration', () => {
     const body = JSON.parse(res.body);
     assert.equal(body.ok, true);
     assert.equal(body.service, 'agy-ctx-monitor');
-    assert.equal(body.version, '1.0.0');
+    assert.equal(body.version, '1.1.0');
     assert.equal(body.mode, 'standalone');
     assert.equal(body.host, '127.0.0.1');
     assert.equal(body.port, serverHandle.port);

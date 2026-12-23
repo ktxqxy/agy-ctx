@@ -14,6 +14,7 @@ param(
     [string]$Lines = 'auto',
     [switch]$Ascii,
     [switch]$NoStatusline,
+    [switch]$WithMcp,
     [switch]$Copy,
     [switch]$DryRun,
     [switch]$Json,
@@ -66,7 +67,7 @@ function Resolve-RepoRoot {
     } elseif ($env:AGY_CTX_REPO_URL) {
         $env:AGY_CTX_REPO_URL
     } else {
-        'https://github.com/agy-ctx/agy-ctx.git'
+        'https://github.com/ktxqxy/agy-ctx.git'
     }
 
     $baseLocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME '.local\share' }
@@ -124,6 +125,7 @@ if ($action -eq 'install') {
     $nodeArgs.Add($Lines)
     if ($Ascii) { $nodeArgs.Add('--ascii') }
     if ($NoStatusline) { $nodeArgs.Add('--no-statusline') }
+    if ($WithMcp) { $nodeArgs.Add('--with-mcp') }
     if ($Copy) { $nodeArgs.Add('--copy') }
 } else {
     if ($KeepBackup) { $nodeArgs.Add('--keep-backup') }

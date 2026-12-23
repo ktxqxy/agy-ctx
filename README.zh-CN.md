@@ -5,8 +5,8 @@
 <h1 align="center">agy-ctx</h1>
 
 <p align="center">
-  <strong>Antigravity 上下文与 Token 智能分析套件</strong><br />
-  零运行时依赖、严格只读的上下文窗口拆解、Prompt 缓存取证、压缩经济学与跨会话遥测套件，覆盖原生 Aux Pane 看板、CLI、<code>/statusline</code>、4 标签页 TUI、Agent Skills 与可选防呆 Hooks。
+  <strong>AGY Context Copilot — Antigravity 上下文遥测与智能护航专家</strong><br />
+  零运行时依赖、严格只读的上下文窗口拆解、4 维自动护航哨兵（<code>!ctx</code> / <code>!ctx coach</code> / 并发安全 <code>Stop</code> 护航）、Prompt 缓存取证、压缩经济学、原生 Aux Pane 看板、CLI、<code>/statusline</code>、4 标签页 TUI、Skills 与可选只读 MCP。
 </p>
 
 <p align="center">
@@ -31,7 +31,8 @@
 
 - **双源遥测融合引擎**：同时解析 WAL 安全的只读 **SQLite + Protobuf** 会话数据库（`conversations/*.db`、`conversation_summaries.db`）与细粒度 **`transcript.jsonl`** 日志流，自动发现 `antigravity-cli`、`antigravity`（Desktop）、`antigravity-ide` 及自定义数据目录。
 - **绝不篡改 `app.asar` 或注入 CDP**：作为严格合规的原生 Antigravity 插件与独立 Node.js CLI 运行；永不以可写模式打开宿主 `.db` 文件，永不发起外部网络请求。
-- **全形态触达**：原生 **Aux Pane Web UI**（SSE 实时 Bento 看板）、双语 **CLI**（含 `--json`）、极速 **`/statusline`**（`<30ms` stdin 快速路径）、**4 标签页 ANSI TUI**、渐进式披露 **Skills**，以及默认关闭的**可选防呆 Guardrail Hooks**。
+- **上下文自动护航专家（`!ctx` + `Stop` 哨兵）**：原生覆盖 **Remote Control 网页、iOS/Android App、桌面 App 与 CLI**。聊天框发送 `!ctx` / `!ctx detail` / `!ctx m`（iOS 0 Token 兼容）秒出遥测卡片；发送 `!ctx coach` 随时召唤专家裁决并生成**一键复制的新对话无缝交接词或 `/compact` 定制压缩词**；内置均衡档 4 维自动哨兵（水位、重复读噪音、缓存断链、压缩疲劳），严格遵守 `fullyIdle` 与主会话门禁，后台任务与子智能体运行期间绝不误打断。
+- **全形态触达**：原生 **Aux Pane Web UI**（SSE 实时 Bento 看板）、双语 **CLI**（含 `--json`）、极速 **`/statusline`**（`<30ms` stdin 快速路径）、**4 标签页 ANSI TUI**、渐进式披露 **Skills**、默认开启的 0 Token **护航 Hooks**，以及按需开启的**只读 MCP 服务**（`--with-mcp`）。
 - **零第三方运行时依赖**：基于纯 Node.js `>=22.13` ESM，仅调用内置标准库（`node:sqlite`、`node:http`、`node:util`、`node:crypto`、`node:fs` 等），无需 `npm install`。
 
 ---
@@ -114,7 +115,8 @@ flowchart TB
 | **Prompt 缓存取证** | **11 类优先级失效归因**（7 类核心可运维原因 + 结构与元原因：压缩重置、模型切换、对话回退、动态加载 Skill、工具 Schema 变化、Plan 模式切换、系统消息注入、错误/重试、TTL 过期、疑似 TTL 过期、服务端驱逐）、**时间衰减自适应 MLE TTL**（14 天半衰期逻辑斯蒂生存模型 + 对数正态先验）、**8 区间经验生存曲线**（`0-1m` 至 `>15m`）、实时**缓存温度倒计时**（`warm` / `cooling` / `expired`）与综合效率评分。 |
 | **多周期用量、速率与费用** | 跨端增量解析缓存（按 `(filePath, mtimeMs, sizeBytes)` 命中）+ **90 天历史归档汇总**、Fork 克隆去重与 Checkpoint 压缩 Token 独立核算、**5 周期快览**（今日/本周/本月/今年/全部）、**多维拆解**（模型、工作区、会话、来源、按日/周/月、主代理 vs 子代理）、**52 周四分位热力图**、**尾部突发冲刷过滤** + **Tukey 1.5× IQR** 抗畸变吞吐（TPS）与 TTFT P50/P90、**11 种内置币种费用估算**，以及可选 `agy usage --json` **配额消耗节奏与耗尽预测**。 |
 | **子智能体树与失控告警** | 递归汇总父会话与多层嵌套子智能体开销（防环检测、最大深度 6），统计子代理开销占比，自动触发失控告警（`HIGH_CONTEXT_FILL`、`EXCESSIVE_TURNS`、`LOW_CACHE_HIT`、`DEEP_NESTING`、`HIGH_ERROR_RATE`）。 |
-| **全形态交付** | 原生 **Aux Pane Web UI**（`sidecar_sdk` + `127.0.0.1` 回环 HTTP/SSE 双模，零前端框架，支持自动/深/浅主题与中英切换）、完整 **CLI**（支持 JSON / RFC 4180 CSV / 双语 Markdown 导出）、**`/statusline`**（`pills`/`lines`/`classic`、精准 CJK 双宽测算、`<30ms` stdin 快速路径）、**4 标签页 ANSI TUI**（支持 `--once` 单帧输出）、**2 个内置 Skills** 与 **2 个默认关闭的可选防呆 Hooks**。 |
+| **上下文护航专家与自动治理** | 0 Token 聊天指令（`!ctx`、`!ctx detail`、`!ctx m` iOS 兼容纯文本、`!ctx <ID前缀>`）、随时可召唤的 `!ctx coach` 专家深度体检、单轮 85% 不中断柔和刹车，以及并发安全的 4 维均衡档 `Stop` 自动哨兵（严守 `fullyIdle` + 仅主会话 + 防抖迟滞），自动在**无缝切新对话（一键交接提示词）**与**原地精准压缩（一键 `/compact ...` 定制词）**之间做出最优裁决。 |
+| **全形态交付** | 原生 **Aux Pane Web UI**（`sidecar_sdk` + `127.0.0.1` 回环 HTTP/SSE 双模，零前端框架，支持自动/深/浅主题与中英切换）、完整 **CLI**（支持 JSON / RFC 4180 CSV / 双语 Markdown 导出）、**`/statusline`**（`pills`/`lines`/`classic`、精准 CJK 双宽测算、`<30ms` stdin 快速路径）、**4 标签页 ANSI TUI**（支持 `--once` 单帧输出）、**2 个内置 Skills**、**上下文护航 Hooks** 与 **可选只读 MCP（`--with-mcp`）**。 |
 
 ---
 
@@ -131,25 +133,28 @@ flowchart TB
 
 ```bash
 # 克隆仓库
-git clone https://github.com/agy-ctx/agy-ctx.git
+git clone https://github.com/ktxqxy/agy-ctx.git
 cd agy-ctx
 
 # 严格校验插件规范（0 错误，0 警告）
 agy plugin validate --strict .
 
-# 使用内置安装器一键配置插件与 /statusline
+# 使用内置安装器一键配置插件（含护航 Hooks + Aux Pane + Skills）与 /statusline
 node scripts/install.mjs install --plugin --statusline
+
+# 可选：同时注册只读 agy_ctx MCP 工具（默认关闭）
+node scripts/install.mjs install --plugin --statusline --with-mcp
 ```
 
 也可使用跨平台一键引导脚本：
 
 ```bash
-# macOS / Linux
+# macOS / Linux（追加 --with-mcp 可按需开启只读 MCP）
 bash install.sh --plugin --statusline
 ```
 
 ```powershell
-# Windows (PowerShell) — 默认同时安装插件与 /statusline（传入 -NoStatusline 可跳过状态栏）
+# Windows (PowerShell) — 默认同时安装插件与 /statusline（传入 -WithMcp 开启可选 MCP，-NoStatusline 可跳过状态栏）
 ./install.ps1 -Style pills -Lines auto
 ```
 

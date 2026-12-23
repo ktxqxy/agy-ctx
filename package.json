@@ -1,19 +1,19 @@
 {
   "name": "agy-ctx",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
-  "description": "Antigravity Context & Token Intelligence Suite — zero-dependency CLI, statusline, TUI, and native Aux Pane plugin",
+  "description": "AGY Context Copilot — zero-dependency context telemetry, 0-token auto-governor, seamless handoff copilot, CLI, statusline, TUI, opt-in MCP, and native Aux Pane plugin",
   "engines": {
     "node": ">=22.13.0"
   },
   "bin": {
     "agy-ctx": "./bin/agy-ctx.mjs"
   },
-  "homepage": "https://github.com/agy-ctx/agy-ctx",
+  "homepage": "https://github.com/ktxqxy/agy-ctx",
   "repository": {
     "type": "git",
-    "url": "https://github.com/agy-ctx/agy-ctx.git"
+    "url": "https://github.com/ktxqxy/agy-ctx.git"
   },
   "keywords": [
     "antigravity",

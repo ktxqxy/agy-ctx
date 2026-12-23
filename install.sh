@@ -6,7 +6,7 @@ set -euo pipefail
 
 MIN_MAJOR=22
 MIN_MINOR=13
-DEFAULT_REPO_URL="https://github.com/agy-ctx/agy-ctx.git"
+DEFAULT_REPO_URL="https://github.com/ktxqxy/agy-ctx.git"
 REPO_URL="${AGY_CTX_REPO_URL:-$DEFAULT_REPO_URL}"
 INSTALL_DIR="${AGY_CTX_INSTALL_DIR:-${HOME}/.local/share/agy-ctx}"
 REPO_REF="${AGY_CTX_REF:-}"

@@ -188,16 +188,25 @@ describe('hooks.json static contract audit', () => {
     const hookNames = Object.keys(parsed);
     assert.deepEqual(
       hookNames.sort(),
-      ['agy-ctx-context-guard', 'agy-ctx-reread-guard'],
-      'hooks.json must define exact expected guardrail hooks',
+      [
+        'agy-ctx-context-guard',
+        'agy-ctx-governor',
+        'agy-ctx-reread-guard',
+        'agy-ctx-shortcut',
+      ],
+      'hooks.json must define exact expected copilot + legacy guardrail hooks',
     );
 
-    // Every top-level hook MUST ship disabled ("enabled": false)
-    for (const name of hookNames) {
+    // Copilot hooks ship enabled by default (0 extra tokens on normal healthy turns)
+    assert.strictEqual(parsed['agy-ctx-shortcut'].enabled, true);
+    assert.strictEqual(parsed['agy-ctx-governor'].enabled, true);
+
+    // Legacy guardrail hooks MUST remain disabled ("enabled": false)
+    for (const name of ['agy-ctx-context-guard', 'agy-ctx-reread-guard']) {
       assert.strictEqual(
         parsed[name].enabled,
         false,
-        `Hook "${name}" MUST ship with "enabled": false by default (0 extra LLM tokens)`,
+        `Legacy hook "${name}" MUST ship with "enabled": false by default`,
       );
     }
 

@@ -1,4 +1,24 @@
 {
+  "agy-ctx-shortcut": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./src/hooks/shortcut-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  },
+  "agy-ctx-governor": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./src/hooks/governor-stop-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  },
   "agy-ctx-context-guard": {
     "enabled": false,
     "PreInvocation": [

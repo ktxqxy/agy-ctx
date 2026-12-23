@@ -1,8 +1,30 @@
 # Changelog
 
-All notable changes to `agy-ctx` (Antigravity Context & Token Intelligence Suite) will be documented in this file.
+All notable changes to `agy-ctx` (AGY Context Copilot) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-12-23
+
+Upgrades **agy-ctx** into **AGY Context Copilot** — adding a 0-token chat shortcut & on-demand Context Expert (`!ctx` / `!ctx coach`), a concurrency-safe 4-dimensional `Stop` auto-governor sentinel, and an opt-in read-only MCP stdio server (`--with-mcp`).
+
+### Added
+
+- **Context Copilot & Auto-Governor Hooks (`src/hooks/governor-core.mjs`, `shortcut-hook.mjs`, `governor-stop-hook.mjs`)**:
+  - 0-token `PreInvocation` shortcuts (`!ctx`, `!ctx detail`, `!ctx m` for iOS plain-text fallback, `!ctx <id|prefix>`, `!ctx help`) with fast-path pass-through before loading telemetry modules on normal prompts.
+  - On-demand `!ctx coach` expert diagnosis injecting live 4-dimensional telemetry so the active agent outputs a cross-platform (iOS/Web/CLI) handoff prompt or targeted `/compact ...` instruction card.
+  - Concurrency-safe Balanced `Stop` sentinel evaluating 4 dimensions (fill pressure, compaction fatigue, duplicate-read noise, cache churn) with 5 hard guards (`NO_TOOL_CALL`, `fullyIdle === true`, `!continuationActive`, root conversation only, skip after `!ctx coach`) and per-conversation hysteresis debounce.
+  - Mid-turn non-terminating soft-brake at `>=85%` context fill during long tool loops.
+- **Opt-In Read-Only MCP Server (`src/mcp/agy-ctx-mcp.mjs`)**:
+  - Zero-dependency JSON-RPC 2.0 stdio server exposing `get_conversation_context` (compact ~1.5 KB JSON or Markdown) and `list_recent_conversations`.
+  - Opt-in via `--with-mcp` / `-WithMcp` in `scripts/install.mjs`, `install.sh`, `install.ps1`, and `agy-ctx install --with-mcp`, with clean backup and uninstall restoration.
+- **Technical Specification & Tests**:
+  - Added `docs/specs/2026-12-23-context-copilot-governor.md` and `tests/copilot-governor-mcp.test.mjs`.
+
+### Changed
+
+- Updated `plugin.json` `displayName` to **AGY Context Copilot** (`v1.1.0`) and repository URLs to `https://github.com/ktxqxy/agy-ctx`.
+- Enabled `agy-ctx-shortcut` (`PreInvocation`) and `agy-ctx-governor` (`Stop`) by default in `hooks.json` while keeping legacy `agy-ctx-context-guard` and `agy-ctx-reread-guard` disabled (`enabled: false`).
 
 ## [1.0.0] - 2026-12-22
 
