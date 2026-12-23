@@ -15,6 +15,12 @@ const DETAIL_FLAGS = new Set(['detail', 'details', 'full', 'd', '-d', '--detail'
 const HELP_FLAGS = new Set(['help', 'h', '?', '-h', '--help']);
 const MOBILE_FLAGS = new Set(['m', 'mobile', 'ios', 'plain']);
 const COACH_FLAGS = new Set(['coach', 'expert', 'check', 'review', '体检', '专家', '护航']);
+const HANDOFF_FLAGS = new Set(['handoff', 'new', 'switch', '交接', '换窗', '切窗']);
+const IMMEDIATE_FLAGS = new Set(['go', 'now', 'run', 'auto', '立即', '执行']);
+const IMMEDIATE_HANDOFF_SINGLE = new Set(['立即交接', '立刻交接']);
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const CLI_BIN_PATH = path.resolve(THIS_DIR, '..', '..', 'bin', 'agy-ctx.mjs');
 
 function unwrapUserInput(raw) {
   if (typeof raw !== 'string') return '';
@@ -44,6 +50,7 @@ export function parseCtxCommand(rawInput) {
   const parts = rest.split(/\s+/).filter(Boolean);
   let mode = 'compact';
   let mobile = false;
+  let immediate = false;
   let sessionQuery = null;
 
   for (const part of parts) {
@@ -51,12 +58,25 @@ export function parseCtxCommand(rawInput) {
     if (HELP_FLAGS.has(lower)) {
       return { mode: 'help', mobile: false, sessionQuery: null };
     }
+    if (IMMEDIATE_HANDOFF_SINGLE.has(lower)) {
+      mode = 'handoff';
+      immediate = true;
+      continue;
+    }
+    if (HANDOFF_FLAGS.has(lower)) {
+      mode = 'handoff';
+      continue;
+    }
+    if (IMMEDIATE_FLAGS.has(lower) && mode === 'handoff') {
+      immediate = true;
+      continue;
+    }
     if (COACH_FLAGS.has(lower)) {
-      mode = 'coach';
+      if (mode !== 'handoff') mode = 'coach';
       continue;
     }
     if (DETAIL_FLAGS.has(lower)) {
-      if (mode !== 'coach') mode = 'detail';
+      if (mode !== 'coach' && mode !== 'handoff') mode = 'detail';
       continue;
     }
     if (MOBILE_FLAGS.has(lower)) {
@@ -70,7 +90,9 @@ export function parseCtxCommand(rawInput) {
     return null;
   }
 
-  return { mode, mobile, sessionQuery };
+  return mode === 'handoff'
+    ? { mode, mobile, immediate, sessionQuery }
+    : { mode, mobile, sessionQuery };
 }
 
 function buildTerminateMarkdownResponse(markdown) {
@@ -147,7 +169,7 @@ export async function handleShortcutPayload(payload, options = {}) {
         : buildTerminateMarkdownResponse(`### ⚠️ 未找到目标会话\n${resolved.error}`);
     }
 
-    if (cmd.mode === 'coach') {
+    if (cmd.mode === 'coach' || cmd.mode === 'handoff') {
       const config = gov.loadGovernorConfig(env);
       const assessment = gov.assessContextHealth(snapshot, config);
       const state = gov.readGovernorState(payload.artifactDirectoryPath, payload.conversationId);
@@ -155,7 +177,21 @@ export async function handleShortcutPayload(payload, options = {}) {
       state.lastCoachAtMs = Date.now();
       gov.writeGovernorState(payload.artifactDirectoryPath, payload.conversationId, state);
 
-      return buildSystemInjectResponse(gov.buildCoachDirective(assessment, { manual: true }));
+      if (cmd.mode === 'handoff') {
+        return buildSystemInjectResponse(
+          gov.buildHandoffDirective(assessment, {
+            immediate: cmd.immediate,
+            config,
+            payload,
+            env,
+            cliBinPath: CLI_BIN_PATH,
+          }),
+        );
+      }
+
+      return buildSystemInjectResponse(
+        gov.buildCoachDirective(assessment, { manual: true, config, payload }),
+      );
     }
 
     if (cmd.mobile) {

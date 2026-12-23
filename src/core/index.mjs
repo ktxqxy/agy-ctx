@@ -138,6 +138,21 @@ import {
   buildUsageLedger,
 } from './usage-ledger.mjs';
 
+import {
+  DEFAULT_HANDOFF_CONFIG,
+  normalizeHandoffConfig,
+  loadHandoffConfig,
+  parseLoopbackLsAddress,
+  sanitizeWorkspaceFilename,
+  resolveHandoffModel,
+  resolveHandoffAnchorPaths,
+  renderHandoffAnchorMarkdown,
+  writeHandoffAnchor,
+  callConversationService,
+  checkActiveChildConversations,
+  createHandoffConversation,
+} from './handoff.mjs';
+
 export {
   // Wave 0 — Protobuf & Discovery & Readers & Models
   WIRE_TYPES,
@@ -233,6 +248,19 @@ export {
   buildHeatmap52Weeks,
   aggregateUsageEntries,
   buildUsageLedger,
+  // Phase 2 — Clean Handoff & ConversationService
+  DEFAULT_HANDOFF_CONFIG,
+  normalizeHandoffConfig,
+  loadHandoffConfig,
+  parseLoopbackLsAddress,
+  sanitizeWorkspaceFilename,
+  resolveHandoffModel,
+  resolveHandoffAnchorPaths,
+  renderHandoffAnchorMarkdown,
+  writeHandoffAnchor,
+  callConversationService,
+  checkActiveChildConversations,
+  createHandoffConversation,
 };
 
 const sharedTranscriptCache = new TranscriptCache({ maxEntries: 64 });

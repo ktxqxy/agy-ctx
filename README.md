@@ -248,7 +248,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `--home <dir>` | OS home | Override home directory for isolated data discovery |
 | `--data-dir <dir>` | auto | Add custom Antigravity data root (repeatable) |
 | `-h, --help` | — | Show top-level or subcommand help |
-| `-v, --version` | — | Print `agy-ctx` version (`1.0.0`) |
+| `-v, --version` | — | Print `agy-ctx` version (`1.2.0`) |
 
 ### Subcommands
 
@@ -262,9 +262,10 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `agy-ctx tui` | `--session <id>`, `--range <r>`, `--once`, `--width <cols>`, `--height <rows>` | 4-Tab interactive ANSI terminal dashboard (Context / Usage / Cache / Audit & Agents) |
 | `agy-ctx serve` | `--port <num>` (default `3847`), `--host <127.0.0.1\|localhost\|::1>`, `--open` | Loopback-only HTTP/SSE live monitor server serving the Bento Web UI and read-only JSON/SSE/export APIs |
 | `agy-ctx export` | `--format <json\|csv\|md>`, `--scope <session\|usage\|all>`, `--range <r>`, `--session <id>`, `--by <dim>`, `--out <file>` | Export structured JSON, RFC 4180 CSV, or bilingual EN/ZH Markdown reports |
+| `agy-ctx handoff` | `[create\|anchor]`, `--title <t>`, `--prompt-file <f>`, `--stdin`, `--model <m>`, `--workspace-file`, `--anchor-only`, `--dry-run`, `--force` | Persist git-clean scratch handoff anchor (opt-in `.agy-handoff.md`) and create a new conversation via local `ConversationService` with active-subagent guard |
 | `agy-ctx doctor` | `--check-quota` | 9-point read-only runtime, data root, plugin manifest, statusline, and SQLite WAL zero-mutation health check |
-| `agy-ctx install` | `--statusline`, `--plugin`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Install Antigravity plugin and/or `/statusline` configuration with automatic timestamped backups |
-| `agy-ctx uninstall` | `--statusline`, `--plugin`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Cleanly uninstall plugin and/or `/statusline` wiring without disturbing unrelated user settings |
+| `agy-ctx install` | `--statusline`, `--plugin`, `--with-mcp`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Install Antigravity plugin, `/statusline`, and/or opt-in MCP configuration with automatic timestamped backups |
+| `agy-ctx uninstall` | `--statusline`, `--plugin`, `--with-mcp`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Cleanly uninstall plugin, `/statusline`, and/or MCP wiring without disturbing unrelated user settings |
 
 ---
 
@@ -280,12 +281,14 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 
 ## Documentation & Specifications
 
-- **[Technical Specification (As-Built)](./docs/specs/2026-12-22-agy-ctx-spec.md)** — Canonical as-built engineering specification (architecture, schemas, API contracts, formulas, security boundaries, and acceptance gates).
+- **[Technical Specification — Core Telemetry (`v1.0.0`)](./docs/specs/2026-12-22-agy-ctx-spec.md)** — Canonical as-built engineering specification (architecture, schemas, API contracts, formulas, security boundaries, and acceptance gates).
+- **[Technical Specification — Context Copilot & Opt-In MCP (`v1.1.0`)](./docs/specs/2026-12-23-context-copilot-governor.md)** — `!ctx` / `!ctx coach` hooks, 4-dimensional `Stop` sentinel, 5 concurrency guards, and opt-in read-only MCP.
+- **[Technical Specification — Phase 2 Clean Handoff & Memory Archival (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md)** — `!ctx handoff`, `agy-ctx handoff`, git-clean scratch anchors, loopback `ConversationService` client, and opt-in memory archival protocol.
 - **[User & Power-User Manual](./docs/MANUAL.md)** — Deep dive into metric formulas, provenance rules, Compaction Economics, Prompt-Cache Forensics, CLI recipes, `/statusline` styling, TUI keybindings, and opt-in hooks.
 - **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)** — Module layering, WAL-safe snapshot internals, zero-dep Protobuf decoding, fork deduplication, and extension guide.
 - **[Security & Privacy Policy](./SECURITY.md)** — Threat model, loopback/CSP/token hardening, PII stripping guarantees, and vulnerability reporting.
 - **[Contributing Guide](./CONTRIBUTING.md)** — Development setup, invariant checks, testing commands, and PR checklist.
-- **[Changelog](./CHANGELOG.md)** — Version history and `v1.0.0` release notes.
+- **[Changelog](./CHANGELOG.md)** — Version history and release notes (`v1.0.0` → `v1.2.0`).
 - **[llms.txt](./llms.txt)** — Concise machine- & agent-readable quickstart index.
 
 ---

@@ -51,7 +51,9 @@ export async function handleStopPayload(payload, options = {}) {
 
   if (
     typeof payload.lastUserInput === 'string' &&
-    /^[!！]ctx\s+(coach|expert|check|review|体检|专家|护航)\b/i.test(payload.lastUserInput.trim())
+    /^[!！]ctx\s+(coach|expert|check|review|handoff|new|switch|体检|专家|护航|交接|换窗|切窗|立即交接|立刻交接)\b/i.test(
+      payload.lastUserInput.trim(),
+    )
   ) {
     return ALLOW;
   }
@@ -71,7 +73,7 @@ export async function handleStopPayload(payload, options = {}) {
 
   return {
     decision: 'continue',
-    reason: buildCoachDirective(assessment, { manual: false }),
+    reason: buildCoachDirective(assessment, { manual: false, config, payload }),
   };
 }
 

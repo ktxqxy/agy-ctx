@@ -10,9 +10,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  DEFAULT_HANDOFF_CONFIG,
   discoverConversations,
   findConversationArtifacts,
   loadSessionSnapshot,
+  normalizeHandoffConfig,
 } from '../core/index.mjs';
 
 /**
@@ -37,6 +39,8 @@ export const DEFAULT_GOVERNOR_CONFIG = Object.freeze({
   // Mid-turn soft-brake (PreInvocation, non-terminating)
   softBrakePct: 85,
   softBrakeCheckEveryInvocations: 4,
+  // Phase 2 — Clean Handoff & opt-in memory archival
+  handoff: DEFAULT_HANDOFF_CONFIG,
 });
 
 export const DIM_LABELS_ZH = Object.freeze({
@@ -84,14 +88,21 @@ export function loadGovernorConfig(env = process.env) {
       if (fs.existsSync(cfgPath)) {
         const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
         if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-          return { ...DEFAULT_GOVERNOR_CONFIG, ...raw };
+          return {
+            ...DEFAULT_GOVERNOR_CONFIG,
+            ...raw,
+            handoff: normalizeHandoffConfig(raw.handoff),
+          };
         }
       }
     } catch {
       // ignore invalid user override and continue fallback chain
     }
   }
-  return { ...DEFAULT_GOVERNOR_CONFIG };
+  return {
+    ...DEFAULT_GOVERNOR_CONFIG,
+    handoff: normalizeHandoffConfig(DEFAULT_GOVERNOR_CONFIG.handoff),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -547,6 +558,8 @@ export function shouldAutoTriggerGovernor(assessment, prevState, config = DEFAUL
 export function buildCoachDirective(assessment, options = {}) {
   const mode = options.manual ? 'manual' : 'auto';
   const m = assessment.metrics;
+  const handoffCfg = normalizeHandoffConfig(options.config?.handoff);
+  const memCfg = handoffCfg.memoryArchival;
 
   const telemetryLines = m
     ? [
@@ -576,7 +589,7 @@ export function buildCoachDirective(assessment, options = {}) {
         ? '数值倾向：优先考虑「原地精准 /compact」（任务若做到一半且未多次压缩），但若任务刚好收尾或即将切新模块，请果断推荐「切新对话」。'
         : '数值倾向：当前水位与健康度整体良好；仅在用户明确想换阶段/瘦身时提供可选交接或压缩词。';
 
-  return [
+  const lines = [
     '[上下文护航专家 · 系统指令]',
     triggerDesc,
     '',
@@ -596,7 +609,107 @@ export function buildCoachDirective(assessment, options = {}) {
     '5. **一键复制执行区**（当推荐策略 A 或 B 时，必须提供**唯一一个完整代码块**，方便用户在 iOS / 网页 / CLI 一键复制）：',
     '   - 若推荐 **策略 A（新对话）**：代码块内是可直接粘贴到新对话的**无缝衔接提示词**，必须精炼且完整包含：① 总目标与当前阶段；② 已完成改动与精确文件路径/分支/最新状态；③ 关键技术决策、已踩坑与红线约束；④ 新对话第一步立刻要执行的动作与验收标准。',
     '   - 若推荐 **策略 B（精准压缩）**：代码块内是**以 `/compact ` 开头的一键复制压缩指令**（明确告知 `/compact` 必须保留的 3～6 项核心文件/结论/待办/红线、可丢弃的探索噪音，以及压缩后紧接着要继续执行的任务）。',
-  ].join('\n');
+  ];
+
+  if (handoffCfg.autoCreateConversation) {
+    lines.push(
+      '6. **一键自动建新对话提示（仅推荐策略 A 时附带一句话）**：告知用户除了手动复制外，也可以直接回复「确认建新对话」或发送 `!ctx handoff go`，由 Agent 自动落盘交接锚点并调用本地 `ConversationService` 拉起新对话。',
+    );
+  }
+
+  if (memCfg.enabled) {
+    lines.push(
+      `7. **可选长期记忆提炼（已启用，仅推荐策略 A 时附带）**：如本对话沉淀了真正跨周/跨月有价值的架构决策、规范或踩坑（严禁塞入临时进度），请顺手列出最多 ${memCfg.maxSuggestions} 条精炼候选要点，并明确询问用户是否确认调用 \`${memCfg.toolHint}\` 归档；**未经用户点头绝不擅自写入**。`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Builds the Phase 2 Clean Handoff directive for `!ctx handoff` / `!ctx handoff go`.
+ *
+ * @param {object} assessment
+ * @param {{ immediate?: boolean, config?: object, payload?: object, env?: object }} [options]
+ * @returns {string}
+ */
+export function buildHandoffDirective(assessment, options = {}) {
+  const immediate = Boolean(options.immediate);
+  const m = assessment?.metrics;
+  const handoffCfg = normalizeHandoffConfig(options.config?.handoff);
+  const memCfg = handoffCfg.memoryArchival;
+  const artifactDir =
+    (typeof options.payload?.artifactDirectoryPath === 'string' &&
+      options.payload.artifactDirectoryPath.trim()) ||
+    '';
+
+  const cliFlags = ['create', '--title "<简洁标题>"', '--prompt-file "<临时或草稿文件路径>"'];
+  if (artifactDir) {
+    cliFlags.push(`--artifact-dir "${artifactDir}"`);
+  }
+  if (handoffCfg.writeWorkspaceHandoffFile) {
+    cliFlags.push('--workspace-file');
+    if (handoffCfg.workspaceHandoffFilename !== '.agy-handoff.md') {
+      cliFlags.push(`--workspace-filename "${handoffCfg.workspaceHandoffFilename}"`);
+    }
+  }
+  cliFlags.push('--json');
+
+  const telemetryLine = m
+    ? `- 当前会话：\`${m.shortId}\` · 模型 \`${m.model}\` · 水位 **${m.usedPct.toFixed(1)}%**（${fmtTok(m.usedTokens)} / ${fmtTok(m.budgetTokens)}）· 已压缩 ${m.compactionCount} 次 · 子智能体 ${m.childCount} 个`
+    : '- 当前会话遥测暂不可用（按当前上下文直接整理交接包）。';
+
+  const lines = [
+    immediate
+      ? '[AGY Context Copilot · 立即执行 Clean Handoff 指令]'
+      : '[AGY Context Copilot · Clean Handoff 草案确认指令]',
+    immediate
+      ? '用户发送了 `!ctx handoff go`，已显式授权立刻落盘交接锚点并创建新对话。'
+      : '用户发送了 `!ctx handoff`，请先起草高质量交接包并等待用户点头确认后再建新对话（本轮不写文件、不调建对话 API）。',
+    '',
+    '【当前遥测基线】',
+    telemetryLine,
+    '',
+    '【并发安全硬门禁】',
+    '- 若当前存在未完成的后台命令或运行中的子智能体，**必须停止建新对话**，提醒用户先等待回调完成或先用 `/compact`。',
+    '',
+    '【交接提示词必备 4 要素】',
+    '1. 总目标与当前所处阶段；',
+    '2. 已完成改动、精确文件路径、Git 分支与最新 Commit Hash / 工作区状态；',
+    '3. 关键技术决策、已踩坑记录与不可违背的红线约束；',
+    '4. 新对话第一步立即执行的动作与验收标准。',
+  ];
+
+  if (immediate) {
+    lines.push(
+      '',
+      '【执行步骤（零副作用以外的动作已获显式授权）】',
+      '1. 先确认无活跃后台任务与子智能体。',
+      '2. 将精炼完整的交接提示词写入草稿文件（如当前会话 scratch 目录下的 `handoff-draft.md`），避免 shell 引号转义问题。',
+      '3. 执行内置零依赖命令（自动继承 `$ANTIGRAVITY_PROJECT_ID`、保留模型档位、落盘持久化锚点并调用本地 `ConversationService/CreateConversation`）：',
+      `   \`node "${options.cliBinPath || '$PLUGIN_ROOT/bin/agy-ctx.mjs'}" handoff ${cliFlags.join(' ')}\``,
+      '   （若当前环境 `$PLUGIN_ROOT` 未设置，可直接用 `agy-ctx handoff ...`）。',
+      '4. 若返回 `ok: true`：向用户清晰汇报新对话可点击链接 `[继续任务](conversation://<conversationId>)`、使用的模型、以及已落盘的锚点文件绝对路径。',
+      '5. 若返回 `SANDBOX_BLOCKED` 或 `MISSING_ENV`：告知用户锚点文件已安全落盘（附路径），并贴出唯一一个可一键复制的交接代码块兜底。',
+    );
+  } else {
+    lines.push(
+      '',
+      '【本轮输出要求（确认前严格零副作用）】',
+      '1. 输出「🧭 Clean Handoff 交接草案卡」，包含拟定新对话标题、建议保留的模型档位、以及唯一一个完整可复制的交接提示词代码块。',
+      '2. 明确询问用户：直接回复「确认建新对话」（或发送 `!ctx handoff go`）即可自动落盘锚点并拉起新对话，或直接复制代码块手动切窗。',
+    );
+  }
+
+  if (memCfg.enabled) {
+    lines.push(
+      '',
+      `【可选长期记忆检查（已启用，最多 ${memCfg.maxSuggestions} 条）】`,
+      `- 仅筛选真正跨周/跨月复用的架构决策或踩坑（严禁写入临时进度），列出简洁草稿，**经用户明确确认后**再调用 \`${memCfg.toolHint}\`。`,
+    );
+  }
+
+  return lines.join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +723,7 @@ export function renderHelpMarkdown() {
     '- `!ctx detail`（或 `!ctx d`）— 10 维拆分、重复读与累计用量（0 Token）',
     '- `!ctx m`（或 `!ctx m detail`）— iOS App 兼容极简纯文本卡片（0 Token）',
     '- `!ctx coach`（或 `!ctx 体检`）— 随时召唤上下文专家诊断并生成**一键交接词 / `/compact` 定制词**（全端含 iOS 完美渲染）',
+    '- `!ctx handoff`（或 `!ctx 交接`）— 起草 Clean Handoff 交接包等待确认；`!ctx handoff go` 显式授权直接落盘锚点并自动创建新对话',
     '- `!ctx <对话ID或前6位>` — 跨会话查询指定对话（可加 `detail` 或 `m`）',
     '- 支持中英文叹号（`!ctx` / `！ctx`）',
   ].join('\n');

@@ -248,7 +248,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `--home <dir>` | 系统主目录 | 指定主目录用于隔离数据发现 |
 | `--data-dir <dir>` | 自动发现 | 附加自定义 Antigravity 数据目录（可重复传入） |
 | `-h, --help` | — | 显示总帮助或子命令帮助 |
-| `-v, --version` | — | 显示版本号（`1.0.0`） |
+| `-v, --version` | — | 显示版本号（`1.2.0`） |
 
 ### 子命令一览
 
@@ -262,9 +262,10 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `agy-ctx tui` | `--session <id>`、`--range <r>`、`--once`、`--width <cols>`、`--height <rows>` | 4 标签页交互式全屏 ANSI 终端看板（上下文 / 用量 / 缓存 / 审计与代理） |
 | `agy-ctx serve` | `--port <num>`（默认 `3847`）、`--host <127.0.0.1\|localhost\|::1>`、`--open` | 本地回环 HTTP/SSE 实时监控看板服务与只读 REST/导出 API |
 | `agy-ctx export` | `--format <json\|csv\|md>`、`--scope <session\|usage\|all>`、`--range <r>`、`--session <id>`、`--by <dim>`、`--out <file>` | 导出 JSON、RFC 4180 CSV 或双语 Markdown 报告 |
+| `agy-ctx handoff` | `[create\|anchor]`、`--title <t>`、`--prompt-file <f>`、`--stdin`、`--model <m>`、`--workspace-file`、`--anchor-only`、`--dry-run`、`--force` | 落盘不污染工作区的 scratch 交接锚点（可选 `.agy-handoff.md`），并在无活跃子智能体前提下通过本地 `ConversationService` 自动建新对话 |
 | `agy-ctx doctor` | `--check-quota` | 9 项只读运行时、数据目录、插件清单、状态栏配置与 SQLite WAL 零修改自检 |
-| `agy-ctx install` | `--statusline`、`--plugin`、`--dry-run`、`--force`、`--yes`、`--scope <scope>`、`--all` | 安装 Antigravity 插件与/或 `/statusline` 配置（自动时间戳备份） |
-| `agy-ctx uninstall` | `--statusline`、`--plugin`、`--dry-run`、`--force`、`--yes`、`--scope <scope>`、`--all` | 无损卸载插件与/或 `/statusline` 配置，不影响其他个人配置项 |
+| `agy-ctx install` | `--statusline`、`--plugin`、`--with-mcp`、`--dry-run`、`--force`、`--yes`、`--scope <scope>`、`--all` | 安装 Antigravity 插件、`/statusline` 与/或可选只读 MCP（自动时间戳备份） |
+| `agy-ctx uninstall` | `--statusline`、`--plugin`、`--with-mcp`、`--dry-run`、`--force`、`--yes`、`--scope <scope>`、`--all` | 无损卸载插件、`/statusline` 与/或 MCP 配置，不影响其他个人配置项 |
 
 ---
 
@@ -280,12 +281,14 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 
 ## 文档与技术规格书导航
 
-- **[技术方案规格书（现网实态正本）](./docs/specs/2026-12-22-agy-ctx-spec.md)** — 完整记录系统架构、数据模型、API 契约、核心公式、安全红线与验收门禁。
+- **[技术方案规格书 — 核心遥测（`v1.0.0`）](./docs/specs/2026-12-22-agy-ctx-spec.md)** — 完整记录系统架构、数据模型、API 契约、核心公式、安全红线与验收门禁。
+- **[技术方案规格书 — Context Copilot 与可选 MCP（`v1.1.0`）](./docs/specs/2026-12-23-context-copilot-governor.md)** — `!ctx` / `!ctx coach` 快捷指令、4 维 `Stop` 自动哨兵、5 道并发安全门禁与可选只读 MCP。
+- **[技术方案规格书 — Phase 2 自动交接与长期记忆归档（`v1.2.0`）](./docs/specs/2026-12-23-phase2-handoff-copilot.md)** — `!ctx handoff`、`agy-ctx handoff`、零脏工作区锚点落盘、本地 `ConversationService` 回环调用与可配置记忆归档协议。
 - **[用户与进阶手册](./docs/MANUAL.md)** — 详解指标计算公式、数据溯源规则、压缩经济学、缓存取证、CLI 用法、`/statusline` 定制、TUI 快捷键与可选 Hooks 开关。
 - **[架构与贡献者指南](./docs/ARCHITECTURE.md)** — 模块分层、WAL 只读快照策略、零依赖 Protobuf 解码、Fork 去重机制与模型/币种扩展方式。
 - **[安全与隐私说明](./SECURITY.md)** — 威胁模型、回环与 CSP 加固、PII 剥离机制及漏洞披露方式。
 - **[参与贡献](./CONTRIBUTING.md)** — 开发环境、零依赖与隐私规范、自检命令与 PR 清单。
-- **[更新日志](./CHANGELOG.md)** — 版本演进与 `v1.0.0` 发布说明。
+- **[更新日志](./CHANGELOG.md)** — 版本演进与发布说明（`v1.0.0` → `v1.2.0`）。
 - **[llms.txt](./llms.txt)** — 面向 AI Agent 与工具链的精炼速查索引。
 
 ---

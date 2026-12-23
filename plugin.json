@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-ctx",
   "displayName": "AGY Context Copilot",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Zero-dependency Context Telemetry, 0-Token Auto-Governor & Seamless Handoff Copilot for Google Antigravity.",
   "logo": "assets/logo.svg",
   "author": {

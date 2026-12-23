@@ -4,6 +4,27 @@ All notable changes to `agy-ctx` (AGY Context Copilot) will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-23
+
+Adds **Phase 2 Clean Handoff Automation & Opt-In Memory Archival** — closing the last mile from context diagnosis to creating a fresh Antigravity conversation with a durable anchor file while staying strictly zero-dependency and git-clean by default.
+
+### Added
+
+- **Clean Handoff Engine (`src/core/handoff.mjs`)**:
+  - Atomic scratch anchor persistence (`<artifactDir>/scratch/handoff-<shortId>.md`) keeping workspaces git-clean by default, plus opt-in workspace `.agy-handoff.md` (`--workspace-file` or `handoff.writeWorkspaceHandoffFile: true`) with path-traversal defense.
+  - Zero-dependency Connect HTTP+JSON client for Antigravity's local `ConversationService` (`ListConversations` active-subagent concurrency guard + `CreateConversation`), enforcing strict loopback validation on `ANTIGRAVITY_LS_ADDRESS`, preserving `projectId` and model tier (preventing accidental silent downgrade to `flash`), and gracefully preserving the anchor file on `SANDBOX_BLOCKED` / `MISSING_ENV`.
+  - Decoupled, opt-in `handoff.memoryArchival` configuration (disabled by default; zero coupling for users without a memory MCP) prompting for explicit confirmation before calling `memory:record_memory` (or custom `toolHint`).
+- **CLI & Chat Shortcuts (`agy-ctx handoff`, `!ctx handoff` / `!ctx handoff go`)**:
+  - Added `agy-ctx handoff [create|anchor]` supporting `--prompt-file`, `--stdin`, `--model`, `--tag`, `--project-id`, `--artifact-dir`, `--workspace-file`, `--anchor-only`, `--dry-run`, `--force`, and `--json`.
+  - Added `!ctx handoff` (zero-side-effect draft + confirmation) and `!ctx handoff go` / `!ctx 立即交接` (explicitly authorized immediate handoff execution) to `src/hooks/shortcut-hook.mjs`, and updated `Stop` hook skip rules in `src/hooks/governor-stop-hook.mjs`.
+- **Specification & Tests**:
+  - Added `docs/specs/2026-12-23-phase2-handoff-copilot.md` and `tests/phase2-handoff.test.mjs` (including a real loopback mock `ConversationService` test suite).
+
+### Fixed
+
+- Added missing `--with-mcp` flag declaration to `agy-ctx install` / `agy-ctx uninstall` in `src/cli/commands.mjs`.
+- Updated `README.md` / `README.zh-CN.md` CLI reference, version labels, and technical specification links.
+
 ## [1.1.0] - 2026-12-23
 
 Upgrades **agy-ctx** into **AGY Context Copilot** — adding a 0-token chat shortcut & on-demand Context Expert (`!ctx` / `!ctx coach`), a concurrency-safe 4-dimensional `Stop` auto-governor sentinel, and an opt-in read-only MCP stdio server (`--with-mcp`).

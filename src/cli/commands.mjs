@@ -16,10 +16,12 @@ import {
   DIMENSION_LABELS,
   auditStartupTax,
   buildUsageLedger,
+  createHandoffConversation,
   formatCurrency,
   formatDuration,
   formatPercent,
   formatTokens,
+  loadHandoffConfig,
   loadSessionSnapshot,
   readAccountQuota,
   toCsvExport,
@@ -63,6 +65,7 @@ export const SUBCOMMANDS = Object.freeze([
   'tui',
   'serve',
   'export',
+  'handoff',
   'doctor',
   'install',
   'uninstall',
@@ -159,12 +162,32 @@ const COMMAND_OPTIONS = Object.freeze({
     out: { type: 'string' },
     by: { type: 'string' },
   },
+  handoff: {
+    title: { type: 'string' },
+    prompt: { type: 'string' },
+    'prompt-file': { type: 'string' },
+    stdin: { type: 'boolean', default: false },
+    model: { type: 'string' },
+    tag: { type: 'string', multiple: true },
+    'project-id': { type: 'string' },
+    'environment-id': { type: 'string' },
+    session: { type: 'string' },
+    'artifact-dir': { type: 'string' },
+    workspace: { type: 'string' },
+    'workspace-file': { type: 'boolean', default: false },
+    'workspace-filename': { type: 'string' },
+    'no-scratch': { type: 'boolean', default: false },
+    'anchor-only': { type: 'boolean', default: false },
+    'dry-run': { type: 'boolean', default: false },
+    force: { type: 'boolean', default: false },
+  },
   doctor: {
     'check-quota': { type: 'boolean', default: false },
   },
   install: {
     statusline: { type: 'boolean', default: false },
     plugin: { type: 'boolean', default: false },
+    'with-mcp': { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
@@ -174,6 +197,7 @@ const COMMAND_OPTIONS = Object.freeze({
   uninstall: {
     statusline: { type: 'boolean', default: false },
     plugin: { type: 'boolean', default: false },
+    'with-mcp': { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
@@ -614,6 +638,62 @@ export function renderHelp(subcommand = null, { lang = 'en' } = {}) {
         ].join('\n');
   }
 
+  if (subcommand === 'handoff') {
+    return isZh
+      ? [
+          `agy-ctx handoff — Clean Handoff 锚点落盘与自动创建新对话 (v${CLI_VERSION})`,
+          '',
+          '用法: agy-ctx handoff [create|anchor] [选项]',
+          '',
+          '选项:',
+          '  --title <text>             新对话标题',
+          '  --prompt <text>            直接传入交接提示词正文',
+          '  --prompt-file <path>       从文件读取交接提示词（推荐，免转义）',
+          '  --stdin                    从标准输入读取交接提示词',
+          '  --model <id|alias>         指定新对话模型（默认自动匹配当前会话档位，避免降级）',
+          '  --tag <tag>                添加对话标签（可重复传入）',
+          '  --project-id <id>          目标项目 ID（默认继承 $ANTIGRAVITY_PROJECT_ID）',
+          '  --environment-id <id>      目标环境 ID（需配合 --project-id）',
+          '  --session <id>             源会话 ID（默认 $ANTIGRAVITY_CONVERSATION_ID）',
+          '  --artifact-dir <dir>       会话 artifact 目录（默认落盘至 scratch/handoff-<id>.md）',
+          '  --workspace <dir>          工作区目录（配合 --workspace-file）',
+          '  --workspace-file           显式开启同步写入工作区 .agy-handoff.md（默认关闭）',
+          '  --workspace-filename <f>   自定义工作区锚点文件名（默认 .agy-handoff.md）',
+          '  --no-scratch               不写 scratch 锚点文件',
+          '  --anchor-only              仅落盘锚点文件，不调用 ConversationService',
+          '  --dry-run                  预览路径与请求体，不写文件也不调 API',
+          '  --force                    跳过活跃子智能体并发门禁（慎用）',
+          '  --json                     输出结构化 JSON',
+          '',
+        ].join('\n')
+      : [
+          `agy-ctx handoff — Persist handoff anchor & create a clean Antigravity conversation (v${CLI_VERSION})`,
+          '',
+          'Usage: agy-ctx handoff [create|anchor] [options]',
+          '',
+          'Options:',
+          '  --title <text>             New conversation title',
+          '  --prompt <text>            Handoff prompt body',
+          '  --prompt-file <path>       Read handoff prompt from a file (recommended)',
+          '  --stdin                    Read handoff prompt from stdin',
+          '  --model <id|alias>         Target model or tier alias (default: infer from current session)',
+          '  --tag <tag>                Conversation tag (repeatable)',
+          '  --project-id <id>          Target project ID (default: $ANTIGRAVITY_PROJECT_ID)',
+          '  --environment-id <id>      Target environment ID (requires --project-id)',
+          '  --session <id>             Source conversation ID (default: $ANTIGRAVITY_CONVERSATION_ID)',
+          '  --artifact-dir <dir>       Artifact directory for scratch/handoff-<id>.md',
+          '  --workspace <dir>          Workspace directory (used with --workspace-file)',
+          '  --workspace-file           Opt-in to also write .agy-handoff.md in workspace (default: off)',
+          '  --workspace-filename <f>   Custom workspace anchor filename (default: .agy-handoff.md)',
+          '  --no-scratch               Skip writing scratch anchor file',
+          '  --anchor-only              Write anchor file(s) only without calling ConversationService',
+          '  --dry-run                  Preview paths & request payload without side effects',
+          '  --force                    Bypass active child subagent guard (use with care)',
+          '  --json                     Emit structured JSON',
+          '',
+        ].join('\n');
+  }
+
   if (subcommand === 'doctor') {
     return isZh
       ? [
@@ -663,6 +743,7 @@ export function renderHelp(subcommand = null, { lang = 'en' } = {}) {
         '  tui          交互式全屏 ANSI 终端看板',
         '  serve        本地回环 (127.0.0.1) HTTP/SSE 实时看板服务',
         '  export       导出 JSON / RFC 4180 CSV / 双语 Markdown 报告',
+        '  handoff      Clean Handoff 锚点落盘与本地 ConversationService 自动建新对话',
         '  doctor       只读系统环境与 WAL 零修改自检',
         '  install      安装 CLI 状态栏 / 插件集成',
         '  uninstall    卸载 CLI 状态栏 / 插件集成',
@@ -693,6 +774,7 @@ export function renderHelp(subcommand = null, { lang = 'en' } = {}) {
         '  tui          Interactive ANSI terminal dashboard',
         '  serve        Loopback-only (127.0.0.1) HTTP/SSE live monitor server',
         '  export       Export JSON / RFC 4180 CSV / Bilingual Markdown report',
+        '  handoff      Persist handoff anchor & create a new conversation via ConversationService',
         '  doctor       Read-only runtime, data root & WAL safety diagnostics',
         '  install      Install CLI statusline / plugin integration',
         '  uninstall    Uninstall CLI statusline / plugin integration',
@@ -2128,6 +2210,145 @@ export async function runCli(argv = [], io = {}) {
 
         writeStream(stdout, outputText);
         return 0;
+      }
+
+      case 'handoff': {
+        const actionRaw = (positionals[0] || 'create').trim().toLowerCase();
+        if (actionRaw !== 'create' && actionRaw !== 'anchor') {
+          writeStream(
+            stderr,
+            isZh
+              ? `Error: 无效的 handoff 动作 "${positionals[0]}"，期望 "create" 或 "anchor"。\n`
+              : `Error: Invalid handoff action "${positionals[0]}". Expected "create" or "anchor".\n`,
+          );
+          return 2;
+        }
+
+        const anchorOnly = actionRaw === 'anchor' || Boolean(flags['anchor-only']);
+        let promptText = typeof flags.prompt === 'string' ? flags.prompt : '';
+
+        if (!promptText && typeof flags['prompt-file'] === 'string' && flags['prompt-file'].trim()) {
+          const promptFilePath = path.resolve(cwd, flags['prompt-file'].trim());
+          if (!fs.existsSync(promptFilePath)) {
+            writeStream(
+              stderr,
+              isZh
+                ? `Error: 找不到交接提示词文件 "${promptFilePath}"。\n`
+                : `Error: Handoff prompt file not found: "${promptFilePath}".\n`,
+            );
+            return 2;
+          }
+          promptText = fs.readFileSync(promptFilePath, 'utf8');
+        } else if (!promptText && (flags.stdin || (io.stdin && !io.stdin.isTTY))) {
+          const chunks = [];
+          for await (const chunk of io.stdin) {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+          }
+          promptText = Buffer.concat(chunks).toString('utf8');
+        }
+
+        if (!promptText.trim()) {
+          writeStream(
+            stderr,
+            isZh
+              ? 'Error: 交接提示词为空。请通过 --prompt、--prompt-file 或 --stdin 提供正文。\n'
+              : 'Error: Handoff prompt is empty. Provide --prompt, --prompt-file, or --stdin.\n',
+          );
+          return 2;
+        }
+
+        const handoffCfg = loadHandoffConfig(effectiveEnv);
+        const sourceSessionId =
+          (typeof flags.session === 'string' && flags.session.trim()) ||
+          effectiveEnv?.ANTIGRAVITY_CONVERSATION_ID ||
+          undefined;
+
+        let snapshot = null;
+        try {
+          snapshot = await loadSessionSnapshot({
+            ...discoveryOpts,
+            conversationId: sourceSessionId,
+            includeSubagents: false,
+            includeStartupTax: false,
+            includeQuota: false,
+            nowMs,
+          });
+        } catch {
+          snapshot = null;
+        }
+
+        const workspaceDir =
+          (typeof flags.workspace === 'string' && flags.workspace.trim()) ||
+          snapshot?.workspaceDir ||
+          cwd;
+
+        const writeWorkspaceFile = flags['workspace-file']
+          ? true
+          : handoffCfg.writeWorkspaceHandoffFile;
+        const writeScratchAnchor = flags['no-scratch'] ? false : handoffCfg.writeScratchAnchor;
+
+        const result = await createHandoffConversation({
+          prompt: promptText,
+          title: flags.title,
+          model: flags.model,
+          tags: Array.isArray(flags.tag) && flags.tag.length > 0 ? flags.tag : undefined,
+          projectId: flags['project-id'],
+          environmentId: flags['environment-id'],
+          sourceConversationId: sourceSessionId,
+          artifactDir: flags['artifact-dir'],
+          workspaceDir,
+          writeScratchAnchor,
+          writeWorkspaceFile,
+          workspaceFilename: flags['workspace-filename'] || handoffCfg.workspaceHandoffFilename,
+          anchorOnly,
+          dryRun: Boolean(flags['dry-run']),
+          force: Boolean(flags.force),
+          config: handoffCfg,
+          snapshot,
+          env: effectiveEnv,
+          nowMs,
+          transport: io.handoffTransport,
+        });
+
+        if (flags.json) {
+          writeStream(stdout, toJsonExport(result) + '\n');
+          return result.ok ? 0 : 1;
+        }
+
+        const lines = [];
+        if (result.dryRun) {
+          lines.push(
+            isZh
+              ? `[DRY-RUN] Clean Handoff 预览 (${result.anchorOnly ? '仅落盘锚点' : '创建新对话'})`
+              : `[DRY-RUN] Clean Handoff preview (${result.anchorOnly ? 'anchor-only' : 'create conversation'})`,
+          );
+          lines.push(`  Title:   ${result.title}`);
+          lines.push(`  Model:   ${result.model}${result.detectedModel ? ` (detected: ${result.detectedModel})` : ''}`);
+          if (result.projectId) lines.push(`  Project: ${result.projectId}`);
+          if (result.scratchPath) lines.push(`  Scratch: ${result.scratchPath}`);
+          if (result.workspacePath) lines.push(`  Workspace File: ${result.workspacePath}`);
+        } else if (result.ok) {
+          lines.push(
+            result.created
+              ? isZh
+                ? `已创建新对话: ${result.conversationId} (${result.conversationLink})`
+                : `Created new conversation: ${result.conversationId} (${result.conversationLink})`
+              : isZh
+                ? '已保存 Clean Handoff 锚点文件。'
+                : 'Saved Clean Handoff anchor file.',
+          );
+          lines.push(`  Title:   ${result.title}`);
+          lines.push(`  Model:   ${result.model}`);
+          if (result.scratchPath) lines.push(`  Scratch: ${result.scratchPath}`);
+          if (result.workspacePath) lines.push(`  Workspace File: ${result.workspacePath}`);
+        } else {
+          lines.push(`Error (${result.code || 'HANDOFF_FAILED'}): ${result.error}`);
+          if (result.scratchPath) lines.push(`  Saved Anchor: ${result.scratchPath}`);
+          if (result.workspacePath) lines.push(`  Workspace File: ${result.workspacePath}`);
+          if (result.fallbackHint) lines.push(`  Hint: ${result.fallbackHint}`);
+        }
+        writeStream(result.ok ? stdout : stderr, `${lines.join('\n')}\n`);
+        return result.ok ? 0 : 1;
       }
 
       case 'doctor': {
