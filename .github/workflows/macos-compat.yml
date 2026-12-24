@@ -2,19 +2,33 @@ name: macOS Compatibility
 
 on:
   push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-compat.yml'
+      - 'install.sh'
     tags:
       - 'v*'
   schedule:
     - cron: '0 4 * * 1'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'GitHub-hosted macOS runner label'
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-latest
 
 permissions:
   contents: read
 
 jobs:
   verify-macos:
-    name: Verify (macos-15 / Node 24)
-    runs-on: macos-15
+    name: Verify (${{ inputs.runner || 'macos-15-intel' }} / Node 24)
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
