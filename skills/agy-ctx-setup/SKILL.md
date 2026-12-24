@@ -72,8 +72,8 @@ agy plugin validate --strict "$PLUGIN_ROOT"
 
 `$PLUGIN_ROOT/hooks.json` ships 4 hooks with 0-token normal-turn overhead:
 - **Context Copilot Hooks (enabled by default)**:
-  - `agy-ctx-shortcut` (`PreInvocation`): handles 0-token `!ctx` / `!ctx detail` / `!ctx m` cards, `!ctx coach`, `!ctx handoff` / `!ctx handoff go`, and 85% mid-turn soft brake.
-  - `agy-ctx-governor` (`Stop`): 4-dimensional balanced auto-sentinel with 5 concurrency guards (main session & `fullyIdle` only).
+  - `agy-ctx-shortcut` (`PreInvocation`): handles 0-token `!ctx` / `!ctx d` / `!ctx m` / `!ctx -h` cards, 0-token 3-tier `!ctx auto [on|run|off|reset|project] [chain]` toggles, `!ctx coach`, `!ctx new` / `!ctx go`, and 85% mid-turn soft brake.
+  - `agy-ctx-governor` (`Stop`): 4-dimensional balanced auto-sentinel + opt-in 3-tier Auto-Handoff (`critical`-only, 3-hop chain cap, anti-duplicate lock) with 5 concurrency guards (main session & `fullyIdle` only).
 - **Legacy Guardrail Hooks (disabled by default, `"enabled": false`)**:
   - `agy-ctx-context-guard` (`PreInvocation`): debounced context warning at `80%` and critical notice at `90%` (`invocationNum === 0` only).
   - `agy-ctx-reread-guard` (`PreToolUse` on `read_file|view_file`): prompts (`"decision": "ask"`) on 3+ consecutive overlapping reads of an unchanged file.

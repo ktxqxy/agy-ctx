@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
  * @fileoverview Antigravity Stop hook bundled with `agy-ctx`:
- * 0-Token 4-dimensional Context Governor sentinel (Balanced profile).
+ * 0-Token 4-dimensional Context Governor sentinel (Balanced profile) +
+ * 3-tier opt-in Auto-Handoff (`session > workspace > global`, default `off`).
  *
  * Concurrency & anti-loop invariants:
  *   1. Only runs on `terminationReason === "NO_TOOL_CALL"`.
  *   2. Only runs when `fullyIdle === true` (never interrupts running background tasks or subagents).
  *   3. Never fires when `continuationActive === true` or `executionNum > 0`.
  *   4. Only runs on root conversations (never inside child subagents).
- *   5. Skips if the user just ran `!ctx coach` on the same turn.
+ *   5. Skips if the user just ran `!ctx coach`, `!ctx new`, or `!ctx go` on the same turn.
  */
 
 import fs from 'node:fs';
@@ -16,15 +17,20 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   assessContextHealth,
+  buildAutoHandoffDirective,
   buildCoachDirective,
   loadGovernorConfig,
   loadSnapshotForHook,
   readGovernorState,
+  resolveEffectiveAutoHandoff,
+  shouldAutoExecuteHandoff,
   shouldAutoTriggerGovernor,
   writeGovernorState,
 } from './governor-core.mjs';
 
 const ALLOW = Object.freeze({ decision: 'allow' });
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const CLI_BIN_PATH = path.resolve(THIS_DIR, '..', '..', 'bin', 'agy-ctx.mjs');
 
 export async function handleStopPayload(payload, options = {}) {
   if (!payload || typeof payload !== 'object') return ALLOW;
@@ -51,9 +57,7 @@ export async function handleStopPayload(payload, options = {}) {
 
   if (
     typeof payload.lastUserInput === 'string' &&
-    /^[!！]ctx\s+(coach|expert|check|review|handoff|new|switch|体检|专家|护航|交接|换窗|切窗|立即交接|立刻交接)\b/i.test(
-      payload.lastUserInput.trim(),
-    )
+    /^[!！]ctx\s+(coach|new|go)\b/i.test(payload.lastUserInput.trim())
   ) {
     return ALLOW;
   }
@@ -63,6 +67,36 @@ export async function handleStopPayload(payload, options = {}) {
 
   const assessment = assessContextHealth(snapshot, config);
   const prevState = readGovernorState(payload.artifactDirectoryPath, payload.conversationId);
+  const effectiveAuto = resolveEffectiveAutoHandoff({
+    config,
+    state: prevState,
+    workspacePaths: payload.workspacePaths,
+    cwd: payload.cwd,
+  });
+
+  // Auto-Handoff path (only on critical + prefer_new_chat/high-fill + anti-duplicate lock)
+  if (shouldAutoExecuteHandoff(assessment, prevState, effectiveAuto, config)) {
+    const nextState = {
+      ...prevState,
+      lastBucket: assessment.severity,
+      lastTriggeredTurns: assessment.metrics?.turns ?? 0,
+      lastTriggeredPct: assessment.metrics?.usedPct ?? 0,
+      lastTriggeredAtMs: Date.now(),
+      autoHandoffDone: true,
+      autoHandoffTriggeredAtMs: Date.now(),
+    };
+    writeGovernorState(payload.artifactDirectoryPath, payload.conversationId, nextState);
+    return {
+      decision: 'continue',
+      reason: buildAutoHandoffDirective(assessment, {
+        effectiveAuto,
+        config,
+        payload,
+        cliBinPath: CLI_BIN_PATH,
+      }),
+    };
+  }
+
   const { trigger, nextState } = shouldAutoTriggerGovernor(assessment, prevState, config);
 
   writeGovernorState(payload.artifactDirectoryPath, payload.conversationId, nextState);

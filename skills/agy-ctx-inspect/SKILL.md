@@ -54,12 +54,12 @@ Run only the command(s) needed for the user's question (progressive disclosure):
    ```
    - Separates always-on Turn-0 baseline tokens (always-on rules, workspace instructions, skill frontmatter index, enabled MCP schemas) from on-demand skill bodies and conditional rules.
 
-5. **Clean Handoff Anchor & Automated New Conversation (Only After Explicit User Confirmation)**
+5. **Clean Handoff Anchor, Automated New Conversation & Reversible Archiving (Only After User Authorization or Active Auto-Handoff)**
    ```bash
    node "$PLUGIN_ROOT/bin/agy-ctx.mjs" handoff create --title "<title>" --prompt-file "<draft-file>" --json
    ```
    - Persists a git-clean scratch anchor (`scratch/handoff-<shortId>.md`; add `--workspace-file` only if explicitly requested), verifies no running child subagents via local `ConversationService/ListConversations`, and calls `ConversationService/CreateConversation` over loopback while preserving `projectId` and model tier.
-   - Use `--dry-run` to preview or `agy-ctx handoff anchor` to persist the anchor file only.
+   - Add `--archive-source` (or set `handoff.postHandoffOldSession: "archive"`) to reversibly hide the old conversation (`archived: true`) after creation succeeds; pass `--inherit-auto <on|run> --chain-hops-left <n>` when chaining. Use `--dry-run` to preview or `agy-ctx handoff anchor` for anchor-only mode.
 
 ## Interpreting Key Signals
 

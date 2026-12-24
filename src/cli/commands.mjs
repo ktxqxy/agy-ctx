@@ -178,6 +178,10 @@ const COMMAND_OPTIONS = Object.freeze({
     'workspace-filename': { type: 'string' },
     'no-scratch': { type: 'boolean', default: false },
     'anchor-only': { type: 'boolean', default: false },
+    'archive-source': { type: 'boolean', default: false },
+    'keep-source': { type: 'boolean', default: false },
+    'inherit-auto': { type: 'string' },
+    'chain-hops-left': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
   },
@@ -661,6 +665,10 @@ export function renderHelp(subcommand = null, { lang = 'en' } = {}) {
           '  --workspace-filename <f>   自定义工作区锚点文件名（默认 .agy-handoff.md）',
           '  --no-scratch               不写 scratch 锚点文件',
           '  --anchor-only              仅落盘锚点文件，不调用 ConversationService',
+          '  --archive-source           新对话创建成功后自动归档隐藏旧会话（可逆、保留记录）',
+          '  --keep-source              覆盖配置，保留旧会话在活跃列表',
+          '  --inherit-auto <on|run>    链式续航：向接班新对话预置自动交接模式',
+          '  --chain-hops-left <n>      链式续航剩余接力棒数（0 表示到期自动停用）',
           '  --dry-run                  预览路径与请求体，不写文件也不调 API',
           '  --force                    跳过活跃子智能体并发门禁（慎用）',
           '  --json                     输出结构化 JSON',
@@ -687,6 +695,10 @@ export function renderHelp(subcommand = null, { lang = 'en' } = {}) {
           '  --workspace-filename <f>   Custom workspace anchor filename (default: .agy-handoff.md)',
           '  --no-scratch               Skip writing scratch anchor file',
           '  --anchor-only              Write anchor file(s) only without calling ConversationService',
+          '  --archive-source           Archive (hide, reversible) source conversation after creation succeeds',
+          '  --keep-source              Keep source conversation in active list (overrides config)',
+          '  --inherit-auto <on|run>    Pre-seed successor conversation auto-handoff mode',
+          '  --chain-hops-left <n>      Remaining chain handoff hops for successor (0 disables)',
           '  --dry-run                  Preview paths & request payload without side effects',
           '  --force                    Bypass active child subagent guard (use with care)',
           '  --json                     Emit structured JSON',
@@ -2286,6 +2298,17 @@ export async function runCli(argv = [], io = {}) {
           ? true
           : handoffCfg.writeWorkspaceHandoffFile;
         const writeScratchAnchor = flags['no-scratch'] ? false : handoffCfg.writeScratchAnchor;
+        const archiveSource = flags['keep-source']
+          ? false
+          : flags['archive-source']
+            ? true
+            : handoffCfg.postHandoffOldSession === 'archive';
+        const inheritAutoMode =
+          typeof flags['inherit-auto'] === 'string' && flags['inherit-auto'].trim()
+            ? flags['inherit-auto'].trim().toLowerCase()
+            : null;
+        const inheritChainHops =
+          flags['chain-hops-left'] !== undefined ? Number(flags['chain-hops-left']) : 0;
 
         const result = await createHandoffConversation({
           prompt: promptText,
@@ -2300,6 +2323,9 @@ export async function runCli(argv = [], io = {}) {
           writeScratchAnchor,
           writeWorkspaceFile,
           workspaceFilename: flags['workspace-filename'] || handoffCfg.workspaceHandoffFilename,
+          archiveSource,
+          inheritAutoMode,
+          inheritChainHops,
           anchorOnly,
           dryRun: Boolean(flags['dry-run']),
           force: Boolean(flags.force),
@@ -2339,6 +2365,13 @@ export async function runCli(argv = [], io = {}) {
           );
           lines.push(`  Title:   ${result.title}`);
           lines.push(`  Model:   ${result.model}`);
+          if (result.sourceArchived) {
+            lines.push(
+              isZh
+                ? '  旧会话:  已自动归档隐藏 (archived: true, tag: handed-off)'
+                : '  Source:  archived (hidden from active list, reversible)',
+            );
+          }
           if (result.scratchPath) lines.push(`  Scratch: ${result.scratchPath}`);
           if (result.workspacePath) lines.push(`  Workspace File: ${result.workspacePath}`);
         } else {

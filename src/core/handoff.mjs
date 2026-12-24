@@ -21,12 +21,19 @@ export const DEFAULT_HANDOFF_CONFIG = Object.freeze({
   autoCreateConversation: true,
   defaultTags: Object.freeze(['handoff', 'agy-ctx']),
   defaultModelFallback: 'pro',
+  autoMode: 'off',
+  autoChain: false,
+  maxChainHops: 3,
+  postHandoffOldSession: 'keep',
   memoryArchival: Object.freeze({
     enabled: false,
     toolHint: 'memory:record_memory',
     maxSuggestions: 2,
   }),
 });
+
+const VALID_AUTO_MODES = new Set(['off', 'on', 'run']);
+const VALID_POST_HANDOFF_MODES = new Set(['keep', 'archive']);
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -53,6 +60,25 @@ export function normalizeHandoffConfig(raw) {
       ? Math.min(5, Math.floor(maxSuggestionsRaw))
       : DEFAULT_HANDOFF_CONFIG.memoryArchival.maxSuggestions;
 
+  const autoModeRaw = typeof src.autoMode === 'string' ? src.autoMode.trim().toLowerCase() : '';
+  const autoMode = VALID_AUTO_MODES.has(autoModeRaw)
+    ? autoModeRaw
+    : DEFAULT_HANDOFF_CONFIG.autoMode;
+
+  const maxChainHopsRaw = Number(src.maxChainHops);
+  const maxChainHops =
+    Number.isFinite(maxChainHopsRaw) && maxChainHopsRaw >= 1
+      ? Math.min(10, Math.floor(maxChainHopsRaw))
+      : DEFAULT_HANDOFF_CONFIG.maxChainHops;
+
+  const postOldRaw =
+    typeof src.postHandoffOldSession === 'string'
+      ? src.postHandoffOldSession.trim().toLowerCase()
+      : '';
+  const postHandoffOldSession = VALID_POST_HANDOFF_MODES.has(postOldRaw)
+    ? postOldRaw
+    : DEFAULT_HANDOFF_CONFIG.postHandoffOldSession;
+
   return {
     writeScratchAnchor:
       typeof src.writeScratchAnchor === 'boolean'
@@ -75,6 +101,11 @@ export function normalizeHandoffConfig(raw) {
       typeof src.defaultModelFallback === 'string' && src.defaultModelFallback.trim()
         ? src.defaultModelFallback.trim()
         : DEFAULT_HANDOFF_CONFIG.defaultModelFallback,
+    autoMode,
+    autoChain:
+      typeof src.autoChain === 'boolean' ? src.autoChain : DEFAULT_HANDOFF_CONFIG.autoChain,
+    maxChainHops,
+    postHandoffOldSession,
     memoryArchival: {
       enabled:
         typeof memSrc.enabled === 'boolean'
@@ -604,12 +635,145 @@ export async function checkActiveChildConversations({
 }
 
 /**
+ * Archives (hides from active list, strictly reversible and non-destructive) the source
+ * conversation via `ConversationService/UpdateConversation` AFTER the successor conversation
+ * has been created successfully.
+ *
+ * @param {object} options
+ * @returns {Promise<{ attempted: boolean, archived: boolean, error?: string, code?: string }>}
+ */
+export async function archiveSourceConversation({
+  conversationId,
+  tags = ['handed-off'],
+  lsAddress,
+  csrfToken,
+  timeoutMs = 8_000,
+  env = process.env,
+  transport,
+} = {}) {
+  if (typeof conversationId !== 'string' || !conversationId.trim()) {
+    return { attempted: false, archived: false, error: 'Missing source conversationId.' };
+  }
+  const cleanTags = Array.isArray(tags) && tags.length > 0
+    ? [...new Set(tags.map((t) => String(t).trim()).filter(Boolean))]
+    : ['handed-off'];
+
+  const resp = await callConversationService(
+    'UpdateConversation',
+    {
+      conversationId: conversationId.trim(),
+      annotations: {
+        archived: true,
+        tags: cleanTags,
+      },
+    },
+    { lsAddress, csrfToken, timeoutMs, env, transport },
+  );
+
+  if (!resp.ok) {
+    return {
+      attempted: true,
+      archived: false,
+      code: resp.code,
+      error: resp.error,
+    };
+  }
+  return { attempted: true, archived: true };
+}
+
+/**
+ * Pre-seeds the successor conversation's per-session governor state file
+ * (`<brainRoot>/<newConversationId>/scratch/.ctx-governor-state.json`) when chain
+ * auto-handoff is enabled, strictly enforcing the `hopsRemaining` circuit breaker.
+ *
+ * @param {object} options
+ * @returns {{ seeded: boolean, statePath: string | null, mode: string, hopsRemaining: number, chainExhausted: boolean }}
+ */
+export function seedSuccessorAutoState({
+  newConversationId,
+  sourceConversationId = null,
+  artifactDir = null,
+  mode = 'on',
+  hopsRemaining = 0,
+  nowMs = Date.now(),
+  env = process.env,
+} = {}) {
+  const safeMode = mode === 'run' ? 'run' : 'on';
+  const rem = Number.isFinite(Number(hopsRemaining)) ? Math.max(0, Math.floor(Number(hopsRemaining))) : 0;
+  const chainExhausted = rem <= 0;
+
+  if (typeof newConversationId !== 'string' || !newConversationId.trim()) {
+    return { seeded: false, statePath: null, mode: 'off', hopsRemaining: 0, chainExhausted: true };
+  }
+  const targetId = newConversationId.trim();
+  if (/[/\\]/.test(targetId) || targetId === '.' || targetId === '..') {
+    return { seeded: false, statePath: null, mode: 'off', hopsRemaining: 0, chainExhausted: true };
+  }
+
+  let brainRoot = null;
+  if (typeof artifactDir === 'string' && artifactDir.trim()) {
+    const resolvedArt = path.resolve(artifactDir.trim());
+    if (sourceConversationId && path.basename(resolvedArt) === sourceConversationId) {
+      brainRoot = path.dirname(resolvedArt);
+    } else if (path.basename(path.dirname(resolvedArt)) === 'brain') {
+      brainRoot = path.dirname(resolvedArt);
+    }
+  }
+  if (!brainRoot && typeof env?.ANTIGRAVITY_APP_DATA_DIR === 'string' && env.ANTIGRAVITY_APP_DATA_DIR.trim()) {
+    brainRoot = path.join(path.resolve(env.ANTIGRAVITY_APP_DATA_DIR.trim()), 'brain');
+  }
+  if (!brainRoot) {
+    return { seeded: false, statePath: null, mode: chainExhausted ? 'off' : safeMode, hopsRemaining: rem, chainExhausted };
+  }
+
+  const statePath = path.join(brainRoot, targetId, 'scratch', '.ctx-governor-state.json');
+  const nextAuto = {
+    mode: chainExhausted ? 'off' : safeMode,
+    chain: !chainExhausted,
+    hopsRemaining: rem,
+    inheritedFrom: sourceConversationId || null,
+    chainExhausted,
+    updatedAtMs: nowMs,
+  };
+
+  try {
+    let existing = {};
+    if (fs.existsSync(statePath)) {
+      const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed;
+      }
+    }
+    writeFileAtomically(
+      statePath,
+      JSON.stringify({ ...existing, autoHandoff: nextAuto }, null, 2),
+    );
+    return {
+      seeded: true,
+      statePath,
+      mode: nextAuto.mode,
+      hopsRemaining: rem,
+      chainExhausted,
+    };
+  } catch {
+    return {
+      seeded: false,
+      statePath,
+      mode: nextAuto.mode,
+      hopsRemaining: rem,
+      chainExhausted,
+    };
+  }
+}
+
+/**
  * End-to-end Clean Handoff orchestrator:
  *   1. Validates prompt & options.
  *   2. Checks active child subagent concurrency guard (unless `force` or `anchorOnly` or `dryRun`).
  *   3. Persists scratch anchor file (and optional workspace `.agy-handoff.md`).
  *   4. Calls `ConversationService/CreateConversation` with project/model/tags preserved.
- *   5. Updates anchor metadata with the new conversation ID & `conversation://` link.
+ *   5. Updates anchor metadata, optionally seeds successor chain state, and optionally archives
+ *      (non-destructively hides) the source conversation.
  *
  * @param {object} options
  * @returns {Promise<object>}
@@ -653,9 +817,25 @@ export async function createHandoffConversation(options = {}) {
     fallback: config.defaultModelFallback,
   });
 
-  const tags = Array.isArray(options.tags) && options.tags.length > 0
-    ? [...new Set(options.tags.map((t) => String(t).trim()).filter(Boolean))]
+  const inheritAutoRaw =
+    typeof options.inheritAutoMode === 'string' ? options.inheritAutoMode.trim().toLowerCase() : '';
+  const inheritAutoMode = inheritAutoRaw === 'on' || inheritAutoRaw === 'run' ? inheritAutoRaw : null;
+  const inheritChainHopsRaw = Number(options.inheritChainHops);
+  const inheritChainHops = Number.isFinite(inheritChainHopsRaw)
+    ? Math.max(0, Math.floor(inheritChainHopsRaw))
+    : 0;
+  const archiveSource =
+    typeof options.archiveSource === 'boolean'
+      ? options.archiveSource
+      : config.postHandoffOldSession === 'archive';
+
+  const baseTags = Array.isArray(options.tags) && options.tags.length > 0
+    ? options.tags.map((t) => String(t).trim()).filter(Boolean)
     : [...config.defaultTags];
+  if (inheritAutoMode && inheritChainHops > 0) {
+    baseTags.push(`auto-${inheritAutoMode}`);
+  }
+  const tags = [...new Set(baseTags)];
 
   const writeScratchAnchor =
     typeof options.writeScratchAnchor === 'boolean'
@@ -717,6 +897,9 @@ export async function createHandoffConversation(options = {}) {
       detectedModel: modelResolved.detectedModel,
       modelSource: modelResolved.source,
       tags,
+      archiveSource,
+      inheritAutoMode,
+      inheritChainHops,
       scratchPath: anchorPaths.scratchPath,
       workspacePath: anchorPaths.workspacePath,
       requestBody,
@@ -817,6 +1000,9 @@ export async function createHandoffConversation(options = {}) {
   const conv = apiResp.data?.conversation ?? {};
   const newId = typeof conv.id === 'string' && conv.id.trim() ? conv.id.trim() : null;
 
+  let successorAutoSeeded = null;
+  let sourceArchiveResult = { attempted: false, archived: false };
+
   if (newId) {
     writeHandoffAnchor({
       title,
@@ -836,6 +1022,30 @@ export async function createHandoffConversation(options = {}) {
       createdAtIso,
       env,
     });
+
+    if (inheritAutoMode) {
+      successorAutoSeeded = seedSuccessorAutoState({
+        newConversationId: newId,
+        sourceConversationId,
+        artifactDir: options.artifactDir,
+        mode: inheritAutoMode,
+        hopsRemaining: inheritChainHops,
+        nowMs: options.nowMs ?? Date.now(),
+        env,
+      });
+    }
+
+    if (archiveSource && sourceConversationId) {
+      sourceArchiveResult = await archiveSourceConversation({
+        conversationId: sourceConversationId,
+        tags: ['handed-off'],
+        lsAddress: options.lsAddress,
+        csrfToken: options.csrfToken,
+        timeoutMs: options.timeoutMs ?? 8_000,
+        env,
+        transport: options.transport,
+      });
+    }
   }
 
   return {
@@ -852,6 +1062,9 @@ export async function createHandoffConversation(options = {}) {
     detectedModel: modelResolved.detectedModel,
     modelSource: modelResolved.source,
     tags,
+    sourceArchived: sourceArchiveResult.archived,
+    ...(sourceArchiveResult.error ? { sourceArchiveError: sourceArchiveResult.error } : {}),
+    ...(successorAutoSeeded ? { successorAutoSeeded } : {}),
     scratchPath: written.scratchPath,
     workspacePath: written.workspacePath,
     anchorBytes: written.bytes,

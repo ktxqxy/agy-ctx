@@ -409,8 +409,8 @@ When installed as an Antigravity plugin, `agy-ctx` provides two progressive-disc
 
 | Hook Name | Lifecycle Event | Default | Behavior |
 | --- | --- | :---: | --- |
-| `agy-ctx-shortcut` | `PreInvocation` | `true` | Handles 0-token `!ctx` / `!ctx detail` / `!ctx m` cards, `!ctx coach` diagnostics, `!ctx handoff` / `!ctx handoff go` Clean Handoff, and an 85% mid-turn soft brake. |
-| `agy-ctx-governor` | `Stop` | `true` | 4-dimensional balanced auto-sentinel (budget, compaction count, cache hit drop, duplicate reads) protected by 5 concurrency safety guards (`fullyIdle`, main session only, hysteresis). |
+| `agy-ctx-shortcut` | `PreInvocation` | `true` | Handles 0-token `!ctx` / `!ctx d` / `!ctx m` / `!ctx -h` cards, 0-token 3-tier `!ctx auto [on\|run\|off\|reset\|project] [chain]` switches, `!ctx coach` diagnostics, `!ctx new` / `!ctx go` Clean Handoff, and an 85% mid-turn soft brake. |
+| `agy-ctx-governor` | `Stop` | `true` | 4-dimensional balanced auto-sentinel (budget, compaction count, cache hit drop, duplicate reads) + opt-in 3-tier Auto-Handoff (`critical`-only, anti-duplicate lock, 3-hop chain cap) protected by 5 concurrency safety guards (`fullyIdle`, main session only, hysteresis). |
 | `agy-ctx-context-guard` | `PreInvocation` (`invocationNum === 0` only) | `false` | Legacy guardrail (reads `transcriptPath` only). Emits a single debounced warning at `80%` effective budget and a single critical notice at `90%`. Resets below `70%` (`10%` hysteresis) via `<artifactDirectoryPath>/scratch/.agy-ctx-hook-state.json`. |
 | `agy-ctx-reread-guard` | `PreToolUse` (`read_file\|view_file`) | `false` | Legacy guardrail (reads `transcriptPath` only). Prompts (`{"decision": "ask", "reason": "..."}`) on `>=3` consecutive overlapping reads of an unchanged file; resets immediately after any intervening edit. |
 

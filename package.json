@@ -1,6 +1,6 @@
 {
   "name": "agy-ctx",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "license": "MIT",
   "description": "AGY Context Copilot — zero-dependency context telemetry, 0-token auto-governor, seamless handoff copilot, CLI, statusline, TUI, opt-in MCP, and native Aux Pane plugin",

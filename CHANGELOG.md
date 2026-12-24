@@ -4,6 +4,29 @@ All notable changes to `agy-ctx` (AGY Context Copilot) will be documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-24
+
+Introduces **3-Tier Scoped Auto-Handoff (`session > workspace > global`), Non-Destructive Source Session Archiving, and a Zero-Bloat Minimal `!ctx` Command Grammar**.
+
+### Added
+
+- **3-Tier Scoped Auto-Handoff (`src/hooks/governor-core.mjs`, `shortcut-hook.mjs`, `governor-stop-hook.mjs`)**:
+  - **Session Scope (Tier 1, highest priority)**: 0-Token toggles (`!ctx auto`, `!ctx auto on [chain]`, `!ctx auto run [chain]`, `!ctx auto off`, `!ctx auto reset`) persisted exclusively in `<artifactDirectoryPath>/scratch/.ctx-governor-state.json` (zero git pollution). Explicit `off` overrides workspace and global settings; `reset` restores inheritance.
+  - **Workspace Scope (Tier 2)**: Local machine `workspaceOverrides` map inside `~/.gemini/config/agy-ctx-governor.json` using longest normalized prefix match against `workspacePaths` / `cwd` (manageable via `!ctx auto project <on|run|off|reset> [chain]` with zero repository writes).
+  - **Global Scope (Tier 3, default `off`)**: Configured via `handoff.autoMode`, `handoff.autoChain`, `handoff.maxChainHops` (default `3`), and `handoff.postHandoffOldSession` (`"keep"` | `"archive"`).
+  - **Safety & Circuit Breakers**: Auto-handoff triggers strictly on `critical` (never on `warn`), enforces a single-session anti-duplicate lock (`autoHandoffDone`, resettable on `<55%` drop or explicit re-arm), preserves all 5 Stop-hook concurrency guards, and pre-seeds successor chain state (`seedSuccessorAutoState`) with a hard hop cap (`hopsRemaining === 0` disables chaining and hands back to the user).
+- **Non-Destructive Post-Handoff Source Archiving (`src/core/handoff.mjs`, `src/cli/commands.mjs`)**:
+  - Added `archiveSourceConversation()` (`ConversationService/UpdateConversation` with `annotations: { archived: true, tags: ["handed-off"] }`), executed **only after `CreateConversation` succeeds** when `postHandoffOldSession: "archive"` or `--archive-source` is set (hides old session from active list while preserving full transcript, `.db`, and scratch anchors reversibly).
+  - Added `--archive-source`, `--keep-source`, `--inherit-auto <on|run>`, and `--chain-hops-left <n>` flags to `agy-ctx handoff create`.
+- **Tiered Help & Full Policy Documentation**:
+  - Added focused `!ctx -h` / `!ctx auto -h` help cards and fixed mobile `!ctx m -h` plain-text rendering.
+  - Documented full 4-dimensional thresholds, `/compact` vs New Chat decision matrix, and 3-tier Auto-Handoff policy in `README.md`, `README.zh-CN.md`, and `docs/specs/2026-12-24-scoped-auto-handoff.md`.
+
+### Changed (Breaking Cleanup on `!ctx` Aliases)
+
+- Replaced verbose/overlapping `!ctx` aliases with a minimal, orthogonal grammar: `!ctx`, `!ctx d` (`detail`), `!ctx m`, `!ctx coach`, `!ctx new` (draft handoff), `!ctx go` (immediate handoff), `!ctx auto [on|run|off|reset|project] [chain]`, and `!ctx -h` / `!ctx auto -h`. Removed redundant legacy aliases (`!ctx handoff`, `!ctx handoff go`, `!ctx 立即交接`, `!ctx 体检`, etc.).
+- Decoupled macOS CI into an independent workflow (`.github/workflows/macos-compat.yml` on `macos-15` / Node 24 for tags, weekly schedule, and manual dispatch) so public GitHub macOS arm64 runner capacity shortages never red-flag main Ubuntu/Windows CI.
+
 ## [1.2.0] - 2026-12-23
 
 Adds **Phase 2 Clean Handoff Automation & Opt-In Memory Archival** — closing the last mile from context diagnosis to creating a fresh Antigravity conversation with a durable anchor file while staying strictly zero-dependency and git-clean by default.

@@ -150,6 +150,8 @@ import {
   writeHandoffAnchor,
   callConversationService,
   checkActiveChildConversations,
+  archiveSourceConversation,
+  seedSuccessorAutoState,
   createHandoffConversation,
 } from './handoff.mjs';
 
@@ -260,6 +262,8 @@ export {
   writeHandoffAnchor,
   callConversationService,
   checkActiveChildConversations,
+  archiveSourceConversation,
+  seedSuccessorAutoState,
   createHandoffConversation,
 };
 

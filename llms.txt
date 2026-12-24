@@ -1,6 +1,6 @@
 # agy-ctx
 
-> Zero-dependency, strictly read-only Antigravity Context & Token Intelligence Suite (v1.2.0) delivering context window 10-dimension apportionment, prompt-cache forensics & adaptive MLE TTL, LangWatch compaction economics & 10-turn ROI, cross-session usage ledgers, subagent rollups, `/statusline`, 4-tab ANSI TUI, native Aux Pane Web UI, Agent Skills, Context Copilot & Clean Handoff hooks, and optional read-only MCP.
+> Zero-dependency, strictly read-only Antigravity Context & Token Intelligence Suite (v1.3.0) delivering context window 10-dimension apportionment, prompt-cache forensics & adaptive MLE TTL, LangWatch compaction economics & 10-turn ROI, cross-session usage ledgers, subagent rollups, `/statusline`, 4-tab ANSI TUI, native Aux Pane Web UI, Agent Skills, 3-tier Scoped Auto-Handoff & Clean Handoff hooks, and optional read-only MCP.
 
 ## Runtime & Invariants
 
@@ -23,7 +23,8 @@ All commands support global flags: `--json`, `--lang <en|zh>`, `--currency <code
 - `agy-ctx tui [--session <id>] [--range <r>] [--once] [--width <cols>] [--height <rows>]` — 4-Tab interactive ANSI terminal dashboard (`1:Context`, `2:Usage`, `3:Cache`, `4:Audit & Agents`).
 - `agy-ctx serve [--host 127.0.0.1|localhost|::1] [--port 3847] [--open]` — Loopback-only HTTP/SSE live monitor server (`/`, `/health`, `/api/sessions`, `/api/snapshot`, `/api/usage`, `/api/audit`, `/api/export`, `/api/events`).
 - `agy-ctx export [--format json|csv|md] [--scope session|usage|all] [--range <r>] [--session <id>] [--by <dim>] [--out <file>]` — Export structured JSON, RFC 4180 CSV, or bilingual Markdown reports.
-- `agy-ctx handoff [create|anchor] [--title <t>] [--prompt <text> | --prompt-file <file> | --stdin] [--model <m>] [--workspace-file] [--dry-run] [--json]` — Persist a git-clean Clean Handoff anchor and optionally create the successor conversation via loopback `ConversationService`.
+- `agy-ctx handoff [create|anchor] [--title <t>] [--prompt <text> | --prompt-file <file> | --stdin] [--model <m>] [--archive-source] [--inherit-auto <on|run>] [--chain-hops-left <n>] [--workspace-file] [--dry-run] [--json]` — Persist a git-clean Clean Handoff anchor, create the successor conversation via loopback `ConversationService`, optionally pre-seed chain state, and optionally archive the source session.
+- Chat shortcuts (`PreInvocation`, 0 tokens for status/toggles): `!ctx`, `!ctx d`, `!ctx m ...`, `!ctx coach`, `!ctx new`, `!ctx go`, `!ctx auto [on|run|off|reset|project] [chain]`, `!ctx -h`, `!ctx auto -h`.
 
 ## Plugin Lifecycle & Verification
 
@@ -39,10 +40,11 @@ All commands support global flags: `--json`, `--lang <en|zh>`, `--currency <code
 - [README (简体中文)](./README.zh-CN.md): Simplified Chinese overview and quick start.
 - [Technical Specification — Core Telemetry (`v1.0.0`)](./docs/specs/2026-12-22-agy-ctx-spec.md): Authoritative core telemetry specification, schemas, API contracts, formulas, and acceptance gates.
 - [Technical Specification — Context Copilot & Opt-In MCP (`v1.1.0`)](./docs/specs/2026-12-23-context-copilot-governor.md): `!ctx` shortcuts, 4-dim `Stop` sentinel, concurrency guards, and optional read-only MCP.
-- [Technical Specification — Phase 2 Clean Handoff (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md): `!ctx handoff`, `agy-ctx handoff`, git-clean anchors, loopback `ConversationService`, and opt-in memory archival.
+- [Technical Specification — Phase 2 Clean Handoff (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md): `agy-ctx handoff`, git-clean anchors, loopback `ConversationService`, and opt-in memory archival.
+- [Technical Specification — 3-Tier Scoped Auto-Handoff (`v1.3.0`)](./docs/specs/2026-12-24-scoped-auto-handoff.md): `session > workspace > global` Auto-Handoff, 3-hop chain cap, non-destructive source archiving, and minimal `!ctx` grammar.
 - [User & Power-User Manual](./docs/MANUAL.md): Exact metric formulas, provenance rules, compaction economics, cache forensics, `/statusline`, TUI keybindings, and hooks configuration.
 - [Architecture & Contributor Guide](./docs/ARCHITECTURE.md): Module layering, WAL-safe SQLite snapshotting, Protobuf wire decoding, fork deduplication, and extension patterns.
 - [Security & Privacy Policy](./SECURITY.md): Threat model, loopback/CSP/token hardening, WAL safety, and PII stripping guarantees.
 - [Contributing Guide](./CONTRIBUTING.md): Development setup, coding invariants, test commands, and PR checklist.
-- [Changelog](./CHANGELOG.md): Release notes (`v1.0.0` -> `v1.2.0`).
+- [Changelog](./CHANGELOG.md): Release notes (`v1.0.0` -> `v1.3.0`).
 - [MIT License](./LICENSE): Open-source license.

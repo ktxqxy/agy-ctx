@@ -54,7 +54,7 @@ agy-ctx/
 5. **Deterministic Terminal & UI Geometry**:
    - Preserve CJK double-width visual alignment, `--ascii` strict printable ASCII fallback, and `--no-color` / `NO_COLOR` compliance in CLI, `/statusline`, and TUI views.
    - Keep `sidecars/monitor/public/` free of external CDNs, build steps, frameworks, and unsafe `innerHTML` sinks.
-6. **Documentation Sync**: Whenever you add or change CLI flags, API routes, metrics, or schemas, update `README.md`, `README.zh-CN.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE.md`, and the as-built spec in `docs/specs/`.
+6. **Documentation & Policy Sync (Mandatory)**: Whenever you add or change CLI flags, API routes, metrics, schemas, **governor health thresholds, `/compact` vs New Chat decision logic, or Auto-Handoff policies**, you **MUST** update `README.md`, `README.zh-CN.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE.md`, and the corresponding as-built spec in `docs/specs/` in the same commit.
 
 ---
 
@@ -103,4 +103,4 @@ Keep commits focused, atomic, and free of untracked artifacts or temporary files
 - [ ] `node --test tests/*.test.mjs` passes with 100% green tests.
 - [ ] `agy plugin validate --strict .` passes with 0 errors and 0 warnings (when `agy` is available).
 - [ ] Bilingual (`en` / `zh`) labels, `--ascii`, `--no-color`, and `--json` behavior verified for any CLI/TUI/statusline changes.
-- [ ] Documentation (`README.md`, `README.zh-CN.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE.md`, `docs/specs/`) updated to match as-built behavior.
+- [ ] Documentation (`README.md`, `README.zh-CN.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE.md`, `docs/specs/`) updated in the same commit to match as-built behavior (including any governor threshold or handoff policy changes).

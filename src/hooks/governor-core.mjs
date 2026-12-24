@@ -82,16 +82,97 @@ export function resolveGovernorConfigCandidates(env = process.env) {
   return candidates;
 }
 
+export function resolvePrimaryGovernorConfigPath(env = process.env) {
+  const candidates = resolveGovernorConfigCandidates(env);
+  for (const cfgPath of candidates) {
+    if (fs.existsSync(cfgPath)) return cfgPath;
+  }
+  return candidates[candidates.length - 1];
+}
+
+export function normalizeWorkspaceKey(rawPath, platform = process.platform) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) return null;
+  let cleaned = rawPath.trim();
+  if (cleaned.toLowerCase().startsWith('file://')) {
+    try {
+      cleaned = decodeURIComponent(cleaned.slice('file://'.length));
+    } catch {
+      cleaned = cleaned.slice('file://'.length);
+    }
+  }
+  cleaned = cleaned.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!cleaned) return null;
+  if (platform === 'win32') {
+    if (/^\/[a-zA-Z]:\//.test(cleaned)) {
+      cleaned = cleaned.slice(1);
+    }
+    cleaned = cleaned.toLowerCase();
+  }
+  return cleaned;
+}
+
+function normalizeAutoEntry(raw, defaultMaxHops = 3) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const modeRaw = typeof raw.mode === 'string' ? raw.mode.trim().toLowerCase() : '';
+  if (modeRaw !== 'off' && modeRaw !== 'on' && modeRaw !== 'run') return null;
+  const chain = Boolean(raw.chain) && modeRaw !== 'off';
+  const maxHopsRaw = Number(raw.maxChainHops);
+  const maxChainHops =
+    Number.isFinite(maxHopsRaw) && maxHopsRaw >= 1
+      ? Math.min(10, Math.floor(maxHopsRaw))
+      : defaultMaxHops;
+  const remRaw = Number(raw.hopsRemaining);
+  const hopsRemaining =
+    modeRaw === 'off'
+      ? 0
+      : !chain
+        ? 0
+        : Number.isFinite(remRaw) && remRaw >= 0
+          ? Math.min(10, Math.floor(remRaw))
+          : maxChainHops;
+  return {
+    mode: modeRaw,
+    chain,
+    hopsRemaining,
+    maxChainHops,
+    inheritedFrom: typeof raw.inheritedFrom === 'string' && raw.inheritedFrom.trim() ? raw.inheritedFrom.trim() : null,
+    chainExhausted: Boolean(raw.chainExhausted),
+  };
+}
+
+function normalizeWorkspaceOverrides(raw, defaultMaxHops = 3, platform = process.platform) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, val] of Object.entries(raw)) {
+    const normKey = normalizeWorkspaceKey(key, platform);
+    if (!normKey) continue;
+    const entry = normalizeAutoEntry(val, defaultMaxHops);
+    if (entry) {
+      out[normKey] = {
+        mode: entry.mode,
+        chain: entry.chain,
+        maxChainHops: entry.maxChainHops,
+      };
+    }
+  }
+  return out;
+}
+
 export function loadGovernorConfig(env = process.env) {
   for (const cfgPath of resolveGovernorConfigCandidates(env)) {
     try {
       if (fs.existsSync(cfgPath)) {
         const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
         if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          const handoff = normalizeHandoffConfig(raw.handoff);
           return {
             ...DEFAULT_GOVERNOR_CONFIG,
             ...raw,
-            handoff: normalizeHandoffConfig(raw.handoff),
+            handoff,
+            workspaceOverrides: normalizeWorkspaceOverrides(
+              raw.workspaceOverrides,
+              handoff.maxChainHops,
+            ),
           };
         }
       }
@@ -99,10 +180,153 @@ export function loadGovernorConfig(env = process.env) {
       // ignore invalid user override and continue fallback chain
     }
   }
+  const handoff = normalizeHandoffConfig(DEFAULT_GOVERNOR_CONFIG.handoff);
   return {
     ...DEFAULT_GOVERNOR_CONFIG,
-    handoff: normalizeHandoffConfig(DEFAULT_GOVERNOR_CONFIG.handoff),
+    handoff,
+    workspaceOverrides: {},
   };
+}
+
+/**
+ * Resolves the effective 3-tier Auto-Handoff policy (`session > workspace > global`).
+ *
+ * @param {{
+ *   config?: object,
+ *   state?: object,
+ *   workspacePaths?: string[],
+ *   cwd?: string,
+ *   platform?: string,
+ * }} [params]
+ */
+export function resolveEffectiveAutoHandoff({
+  config = DEFAULT_GOVERNOR_CONFIG,
+  state = {},
+  workspacePaths = [],
+  cwd = null,
+  platform = process.platform,
+} = {}) {
+  const handoff = normalizeHandoffConfig(config?.handoff);
+  const maxChainHops = handoff.maxChainHops;
+  const postHandoffOldSession = handoff.postHandoffOldSession;
+
+  // Tier 1: Per-session explicit override (including explicit 'off')
+  const sessionEntry = normalizeAutoEntry(state?.autoHandoff, maxChainHops);
+  if (sessionEntry) {
+    return {
+      ...sessionEntry,
+      scope: 'session',
+      matchedWorkspace: null,
+      postHandoffOldSession,
+    };
+  }
+
+  // Tier 2: Local machine workspaceOverrides (longest normalized prefix match, zero git pollution)
+  const overrides = normalizeWorkspaceOverrides(config?.workspaceOverrides, maxChainHops, platform);
+  const candidateWs = [];
+  if (Array.isArray(workspacePaths)) {
+    for (const wp of workspacePaths) {
+      const k = normalizeWorkspaceKey(wp, platform);
+      if (k) candidateWs.push(k);
+    }
+  }
+  if (typeof cwd === 'string' && cwd.trim()) {
+    const k = normalizeWorkspaceKey(cwd, platform);
+    if (k && !candidateWs.includes(k)) candidateWs.push(k);
+  }
+
+  let bestKey = null;
+  let bestEntry = null;
+  for (const [overrideKey, entry] of Object.entries(overrides)) {
+    for (const wsKey of candidateWs) {
+      if (wsKey === overrideKey || wsKey.startsWith(`${overrideKey}/`)) {
+        if (!bestKey || overrideKey.length > bestKey.length) {
+          bestKey = overrideKey;
+          bestEntry = entry;
+        }
+      }
+    }
+  }
+  if (bestEntry) {
+    return {
+      mode: bestEntry.mode,
+      chain: bestEntry.chain,
+      hopsRemaining: bestEntry.mode !== 'off' && bestEntry.chain ? bestEntry.maxChainHops : 0,
+      maxChainHops: bestEntry.maxChainHops,
+      inheritedFrom: null,
+      chainExhausted: false,
+      scope: 'workspace',
+      matchedWorkspace: bestKey,
+      postHandoffOldSession,
+    };
+  }
+
+  // Tier 3: Global default (ships 'off')
+  const globalMode = handoff.autoMode;
+  const globalChain = globalMode !== 'off' && Boolean(handoff.autoChain);
+  return {
+    mode: globalMode,
+    chain: globalChain,
+    hopsRemaining: globalChain ? maxChainHops : 0,
+    maxChainHops,
+    inheritedFrom: null,
+    chainExhausted: false,
+    scope: 'global',
+    matchedWorkspace: null,
+    postHandoffOldSession,
+  };
+}
+
+/**
+ * Persists or removes a workspace-level Auto-Handoff override inside the local machine's
+ * governor config file (never writes inside the git repository).
+ */
+export function updateWorkspaceAutoOverride(workspacePath, policyOrNull, env = process.env) {
+  const normKey = normalizeWorkspaceKey(workspacePath);
+  if (!normKey) {
+    return { ok: false, error: '当前对话未关联有效的工作区路径，无法设置工作区级覆盖。' };
+  }
+  const cfgPath = resolvePrimaryGovernorConfigPath(env);
+  try {
+    let existing = {};
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed;
+      }
+    }
+    const overrides =
+      existing.workspaceOverrides &&
+      typeof existing.workspaceOverrides === 'object' &&
+      !Array.isArray(existing.workspaceOverrides)
+        ? { ...existing.workspaceOverrides }
+        : {};
+
+    if (policyOrNull === null) {
+      delete overrides[normKey];
+    } else {
+      overrides[normKey] = {
+        mode: policyOrNull.mode,
+        chain: Boolean(policyOrNull.chain) && policyOrNull.mode !== 'off',
+      };
+    }
+
+    const next = { ...existing, workspaceOverrides: overrides };
+    if (Object.keys(overrides).length === 0) {
+      delete next.workspaceOverrides;
+    }
+
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    const tmpPath = `${cfgPath}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmpPath, cfgPath);
+    return { ok: true, workspaceKey: normKey, configPath: cfgPath };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -496,6 +720,7 @@ export function shouldAutoTriggerGovernor(assessment, prevState, config = DEFAUL
   if (metrics.usedPct < config.resetBelowPct) {
     state.lastBucket = 'healthy';
     state.lastSoftBrakeTriggered = false;
+    state.autoHandoffDone = false;
   }
 
   if (severity === 'healthy') {
@@ -549,6 +774,38 @@ export function shouldAutoTriggerGovernor(assessment, prevState, config = DEFAUL
   }
 
   return { trigger: false, nextState: state };
+}
+
+/**
+ * Decides whether the Stop hook should automatically execute Clean Handoff (no user confirmation)
+ * instead of emitting an advisory coach card.
+ *
+ * Strictly requires:
+ *   1. Effective auto-handoff mode is `'on'` (silent stage) or `'run'` (auto-continue).
+ *   2. Health assessment reached `critical` (never auto-switches on `warn`).
+ *   3. Assessment leans toward a new conversation or crossed `criticalPct`.
+ *   4. Single-session anti-duplicate lock (`autoHandoffDone`) is not already set.
+ */
+export function shouldAutoExecuteHandoff(
+  assessment,
+  prevState,
+  effectiveAuto,
+  config = DEFAULT_GOVERNOR_CONFIG,
+) {
+  if (!assessment?.measurable) return false;
+  if (!effectiveAuto || (effectiveAuto.mode !== 'on' && effectiveAuto.mode !== 'run')) {
+    return false;
+  }
+  if (prevState?.autoHandoffDone === true) {
+    return false;
+  }
+  if (assessment.severity !== 'critical') {
+    return false;
+  }
+  return (
+    assessment.lean === 'prefer_new_chat' ||
+    (assessment.metrics?.usedPct ?? 0) >= config.criticalPct
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -613,7 +870,7 @@ export function buildCoachDirective(assessment, options = {}) {
 
   if (handoffCfg.autoCreateConversation) {
     lines.push(
-      '6. **一键自动建新对话提示（仅推荐策略 A 时附带一句话）**：告知用户除了手动复制外，也可以直接回复「确认建新对话」或发送 `!ctx handoff go`，由 Agent 自动落盘交接锚点并调用本地 `ConversationService` 拉起新对话。',
+      '6. **一键自动建新对话提示（仅推荐策略 A 时附带一句话）**：告知用户除了手动复制外，也可以直接发送 `!ctx go` 立即落盘锚点并拉起新对话（或发送 `!ctx auto on` 在本会话后续达到高危水位时全自动交接）。',
     );
   }
 
@@ -627,10 +884,10 @@ export function buildCoachDirective(assessment, options = {}) {
 }
 
 /**
- * Builds the Phase 2 Clean Handoff directive for `!ctx handoff` / `!ctx handoff go`.
+ * Builds the Clean Handoff directive for `!ctx new` (draft) and `!ctx go` (immediate).
  *
  * @param {object} assessment
- * @param {{ immediate?: boolean, config?: object, payload?: object, env?: object }} [options]
+ * @param {{ immediate?: boolean, config?: object, payload?: object, env?: object, cliBinPath?: string }} [options]
  * @returns {string}
  */
 export function buildHandoffDirective(assessment, options = {}) {
@@ -643,9 +900,12 @@ export function buildHandoffDirective(assessment, options = {}) {
       options.payload.artifactDirectoryPath.trim()) ||
     '';
 
-  const cliFlags = ['create', '--title "<简洁标题>"', '--prompt-file "<临时或草稿文件路径>"'];
+  const cliFlags = ['create', '--title "<简洁标题>"', '--prompt-file "<草稿文件路径>"'];
   if (artifactDir) {
     cliFlags.push(`--artifact-dir "${artifactDir}"`);
+  }
+  if (handoffCfg.postHandoffOldSession === 'archive') {
+    cliFlags.push('--archive-source');
   }
   if (handoffCfg.writeWorkspaceHandoffFile) {
     cliFlags.push('--workspace-file');
@@ -661,11 +921,11 @@ export function buildHandoffDirective(assessment, options = {}) {
 
   const lines = [
     immediate
-      ? '[AGY Context Copilot · 立即执行 Clean Handoff 指令]'
-      : '[AGY Context Copilot · Clean Handoff 草案确认指令]',
+      ? '[AGY Context Copilot · 立即执行 Clean Handoff（!ctx go）]'
+      : '[AGY Context Copilot · Clean Handoff 草案确认（!ctx new）]',
     immediate
-      ? '用户发送了 `!ctx handoff go`，已显式授权立刻落盘交接锚点并创建新对话。'
-      : '用户发送了 `!ctx handoff`，请先起草高质量交接包并等待用户点头确认后再建新对话（本轮不写文件、不调建对话 API）。',
+      ? '用户发送了 `!ctx go`，已显式授权立刻落盘交接锚点并创建新对话。'
+      : '用户发送了 `!ctx new`，请先起草高质量交接包并等待用户确认后再建新对话（本轮不写文件、不调建对话 API）。',
     '',
     '【当前遥测基线】',
     telemetryLine,
@@ -683,21 +943,21 @@ export function buildHandoffDirective(assessment, options = {}) {
   if (immediate) {
     lines.push(
       '',
-      '【执行步骤（零副作用以外的动作已获显式授权）】',
+      '【执行步骤（已获用户显式授权）】',
       '1. 先确认无活跃后台任务与子智能体。',
       '2. 将精炼完整的交接提示词写入草稿文件（如当前会话 scratch 目录下的 `handoff-draft.md`），避免 shell 引号转义问题。',
-      '3. 执行内置零依赖命令（自动继承 `$ANTIGRAVITY_PROJECT_ID`、保留模型档位、落盘持久化锚点并调用本地 `ConversationService/CreateConversation`）：',
+      '3. 执行内置零依赖命令（自动继承 `$ANTIGRAVITY_PROJECT_ID`、保留模型档位、落盘持久化锚点、调用本地 `ConversationService/CreateConversation`，并在成功后按配置归档旧会话）：',
       `   \`node "${options.cliBinPath || '$PLUGIN_ROOT/bin/agy-ctx.mjs'}" handoff ${cliFlags.join(' ')}\``,
       '   （若当前环境 `$PLUGIN_ROOT` 未设置，可直接用 `agy-ctx handoff ...`）。',
-      '4. 若返回 `ok: true`：向用户清晰汇报新对话可点击链接 `[继续任务](conversation://<conversationId>)`、使用的模型、以及已落盘的锚点文件绝对路径。',
-      '5. 若返回 `SANDBOX_BLOCKED` 或 `MISSING_ENV`：告知用户锚点文件已安全落盘（附路径），并贴出唯一一个可一键复制的交接代码块兜底。',
+      '4. 若返回 `ok: true`：向用户清晰汇报新对话可点击链接 `[👉 打开新对话](conversation://<conversationId>)`、使用的模型、锚点文件路径，以及旧会话是否已归档隐藏。',
+      '5. 若返回 `SANDBOX_BLOCKED` 或 `MISSING_ENV`：停止重试，告知用户锚点文件已安全落盘（附路径），并贴出唯一一个可一键复制的交接代码块兜底。',
     );
   } else {
     lines.push(
       '',
       '【本轮输出要求（确认前严格零副作用）】',
       '1. 输出「🧭 Clean Handoff 交接草案卡」，包含拟定新对话标题、建议保留的模型档位、以及唯一一个完整可复制的交接提示词代码块。',
-      '2. 明确询问用户：直接回复「确认建新对话」（或发送 `!ctx handoff go`）即可自动落盘锚点并拉起新对话，或直接复制代码块手动切窗。',
+      '2. 明确告知用户：直接发送 `!ctx go`（或回复确认）即可自动落盘锚点并拉起新对话，或直接复制代码块手动切窗。',
     );
   }
 
@@ -712,24 +972,181 @@ export function buildHandoffDirective(assessment, options = {}) {
   return lines.join('\n');
 }
 
+/**
+ * Builds the fully-automated Clean Handoff directive injected by the Stop hook when
+ * the 3-tier Auto-Handoff policy resolves to `'on'` (silent stage) or `'run'` (auto-continue).
+ */
+export function buildAutoHandoffDirective(assessment, options = {}) {
+  const effectiveAuto = options.effectiveAuto || { mode: 'on', chain: false, hopsRemaining: 0, scope: 'session' };
+  const isAutoRun = effectiveAuto.mode === 'run';
+  const m = assessment?.metrics;
+  const handoffCfg = normalizeHandoffConfig(options.config?.handoff);
+  const artifactDir =
+    (typeof options.payload?.artifactDirectoryPath === 'string' &&
+      options.payload.artifactDirectoryPath.trim()) ||
+    '';
+
+  const cliFlags = ['create', '--title "<简洁标题>"', '--prompt-file "<草稿文件路径>"'];
+  if (artifactDir) {
+    cliFlags.push(`--artifact-dir "${artifactDir}"`);
+  }
+  if (handoffCfg.postHandoffOldSession === 'archive') {
+    cliFlags.push('--archive-source');
+  }
+  if (effectiveAuto.chain && effectiveAuto.hopsRemaining > 0) {
+    const nextHops = Math.max(0, effectiveAuto.hopsRemaining - 1);
+    cliFlags.push(`--inherit-auto ${effectiveAuto.mode}`);
+    cliFlags.push(`--chain-hops-left ${nextHops}`);
+  }
+  if (handoffCfg.writeWorkspaceHandoffFile) {
+    cliFlags.push('--workspace-file');
+    if (handoffCfg.workspaceHandoffFilename !== '.agy-handoff.md') {
+      cliFlags.push(`--workspace-filename "${handoffCfg.workspaceHandoffFilename}"`);
+    }
+  }
+  cliFlags.push('--json');
+
+  const modeLabel = isAutoRun ? '自动建窗并续跑 (auto run)' : '静默建好待命 (auto on)';
+  const scopeLabel =
+    effectiveAuto.scope === 'session'
+      ? '单对话级'
+      : effectiveAuto.scope === 'workspace'
+        ? '工作区级'
+        : '全局默认';
+  const chainNote = effectiveAuto.chain
+    ? effectiveAuto.hopsRemaining > 0
+      ? `链式续航（接班新对话剩余 ${Math.max(0, effectiveAuto.hopsRemaining - 1)} 棒）`
+      : '链式续航已达上限（新对话将自动停用全自动，交由人工接管）'
+    : '单棒接力（新对话默认不开启全自动）';
+
+  const telemetryLine = m
+    ? `- 当前会话：\`${m.shortId}\` · 模型 \`${m.model}\` · 水位 **${m.usedPct.toFixed(1)}%**（${fmtTok(m.usedTokens)} / ${fmtTok(m.budgetTokens)}）· 已压缩 ${m.compactionCount} 次 · 触发原因：${(assessment.reasons || []).map((r) => r.text).join('；')}`
+    : '- 当前会话已达到自动交接高危水位线。';
+
+  const successorInstruction = isAutoRun
+    ? '- **新对话行为模式（`auto run`）**：交接提示词末尾明确指示新对话先核对是否仍有未完成的既定待办；若有未完成步骤则立刻无缝继续执行第一步；若原任务已全部收尾则简报完成并待命，绝不凭空臆造任务。'
+    : '- **新对话行为模式（`auto on` · 静默待命）**：交接提示词末尾必须明确指示新对话：**「请先吸收以上交接基线，用 3 行以内简要确认已就绪与下一步建议，然后停下等待用户指令；严禁在用户回复前擅自修改文件或执行副作用命令。」**';
+
+  const lines = [
+    `[AGY Context Copilot · 全自动交接已触发（${modeLabel} · ${scopeLabel}）]`,
+    `用户已提前开启本会话的全自动交接（${chainNote}），当前上下文达到高危换窗条件，请**无需再次询问确认**，直接完成以下一次性交接流程：`,
+    '',
+    '【触发遥测基线】',
+    telemetryLine,
+    '',
+    '【并发与防重硬门禁】',
+    '- 若当前仍有运行中的后台任务或子智能体，**立即停止建新对话**，向用户说明原因并结束。',
+    '- **最多尝试调用 1 次** `agy-ctx handoff create`；无论成功还是失败均立即向用户汇报结果并结束，严禁重试循环。',
+    '',
+    '【交接提示词必备 4 要素】',
+    '1. 总目标与当前所处阶段；',
+    '2. 已完成改动、精确文件路径、Git 分支与最新 Commit Hash / 工作区状态；',
+    '3. 关键技术决策、已踩坑记录与红线约束；',
+    '4. 新对话第一步应执行的动作与验收标准。',
+    successorInstruction,
+    '',
+    '【执行步骤】',
+    '1. 将精炼完整的交接提示词写入草稿文件（如当前会话 scratch 目录下的 `handoff-draft.md`）。',
+    '2. 运行内置零依赖命令（自动继承项目、保留模型档位、落盘锚点、建新对话，按需预置链式续航并归档旧会话）：',
+    `   \`node "${options.cliBinPath || '$PLUGIN_ROOT/bin/agy-ctx.mjs'}" handoff ${cliFlags.join(' ')}\``,
+    '3. 若返回 `ok: true`：向用户输出简洁结果，包含置顶可点击链接 `[👉 打开已备好的新对话](conversation://<conversationId>)`、锚点文件路径、模型名称、链式状态，以及旧会话是否已自动归档隐藏。',
+    '4. 若返回 `SANDBOX_BLOCKED` / `MISSING_ENV` / `ACTIVE_SUBAGENTS`：不再重试，告知用户锚点路径，并贴出唯一一个可一键复制的交接代码块兜底。',
+  ];
+
+  return lines.join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // Card Renderers (for 0-Token `!ctx` commands)
 // ---------------------------------------------------------------------------
 
-export function renderHelpMarkdown() {
+export function renderHelpMarkdown(topic = null) {
+  if (topic === 'auto') {
+    return [
+      '### ⚡ `!ctx auto` 全自动交接开关（0 Token · 3 层作用域）',
+      '**优先级**：单对话级 > 本机工作区级 > 全局默认（全局默认 `off`）',
+      '',
+      '- `!ctx auto` — 查看当前生效模式、命中层级、剩余棒数与触发条件',
+      '- `!ctx auto on [chain]` — 本会话开启「静默建好待命」（单棒；加 `chain` 链式最多 3 棒）',
+      '- `!ctx auto run [chain]` — 本会话开启「建好自动续跑」（单棒；加 `chain` 链式最多 3 棒）',
+      '- `!ctx auto off` — 本会话强制关闭（显式覆写，压过工作区与全局）',
+      '- `!ctx auto reset` — 清除本会话覆写，恢复继承工作区 / 全局默认',
+      '- `!ctx auto project <on|run|off|reset> [chain]` — 设置/清除本工作区默认（写本机配置，0 污染仓库）',
+      '',
+      '> 触发门槛：仅在 `critical` 高危水位（`>=80%`、距自动压缩 `<=5` 轮或压过 `>=2` 次回到 `>=65%`）且无活跃后台任务/子智能体时自动触发；每会话最多自动建 1 次。',
+    ].join('\n');
+  }
+
   return [
-    '### 📊 `!ctx` 上下文快查 & 专家护航指令',
-    '- `!ctx` — 当前对话精简卡片（0 Token · 网页/CLI 精致渲染）',
-    '- `!ctx detail`（或 `!ctx d`）— 10 维拆分、重复读与累计用量（0 Token）',
-    '- `!ctx m`（或 `!ctx m detail`）— iOS App 兼容极简纯文本卡片（0 Token）',
-    '- `!ctx coach`（或 `!ctx 体检`）— 随时召唤上下文专家诊断并生成**一键交接词 / `/compact` 定制词**（全端含 iOS 完美渲染）',
-    '- `!ctx handoff`（或 `!ctx 交接`）— 起草 Clean Handoff 交接包等待确认；`!ctx handoff go` 显式授权直接落盘锚点并自动创建新对话',
-    '- `!ctx <对话ID或前6位>` — 跨会话查询指定对话（可加 `detail` 或 `m`）',
-    '- 支持中英文叹号（`!ctx` / `！ctx`）',
+    '### 📊 `!ctx` 快捷指令（全端通用 · 零 Token 快查）',
+    '- `!ctx` / `!ctx d` — 看水位精简卡 / 10 维明细与费用（`!ctx <id>` 查其他会话；加 `m` 适配手机纯文本）',
+    '- `!ctx coach` — 专家体检，给出 `/compact` 或交接提示词（只给建议，不写文件）',
+    '- `!ctx new` / `!ctx go` — 起草交接包等待确认 / 立刻落盘并创建新对话',
+    '- `!ctx auto` — 查看或开关全自动交接（`!ctx auto on` / `run` / `off`）',
+    '- `!ctx -h` / `!ctx auto -h` — 查看主帮助 / 查看自动交接进阶用法（`chain` / `project` / `reset`）',
   ].join('\n');
 }
 
-export function renderCardMarkdown(snapshot, mode, isCrossSession) {
+export function formatAutoHandoffBadge(effectiveAuto) {
+  if (!effectiveAuto || effectiveAuto.mode === 'off') return null;
+  const modeLabel = effectiveAuto.mode === 'run' ? '自动续跑 (run)' : '静默待命 (on)';
+  const scopeLabel =
+    effectiveAuto.scope === 'session'
+      ? '单对话级'
+      : effectiveAuto.scope === 'workspace'
+        ? '工作区级'
+        : '全局级';
+  const chainLabel = effectiveAuto.chain
+    ? `链式续航 · 余 ${effectiveAuto.hopsRemaining} 棒`
+    : '单棒';
+  return `⚡ 已开启（${modeLabel} · ${scopeLabel} · ${chainLabel}）`;
+}
+
+export function renderAutoStatusMarkdown(effectiveAuto, state = {}, config = DEFAULT_GOVERNOR_CONFIG, actionNotice = null) {
+  const modeMap = {
+    off: '⚪ 已关闭 (`off`)',
+    on: '⚡ 已开启 · 静默建好待命 (`on`)',
+    run: '🚀 已开启 · 建好自动续跑 (`run`)',
+  };
+  const scopeMap = {
+    session: '单对话级（`scratch/.ctx-governor-state.json`）',
+    workspace: `本机工作区级（\`${sanitizeInline(effectiveAuto.matchedWorkspace || '', 56)}\`）`,
+    global: '全局默认级（`~/.gemini/config/agy-ctx-governor.json`）',
+  };
+  const chainDesc =
+    effectiveAuto.mode === 'off'
+      ? effectiveAuto.chainExhausted
+        ? '已达链式上限自动停用（等待人工接管）'
+        : '未开启'
+      : effectiveAuto.chain
+        ? `链式续航（当前剩余 **${effectiveAuto.hopsRemaining}** / ${effectiveAuto.maxChainHops} 棒）`
+        : '单棒（仅自动接力当前会话这一棒）';
+  const oldSessionDesc =
+    effectiveAuto.postHandoffOldSession === 'archive'
+      ? '自动归档隐藏（`archived: true`，可逆保留记录）'
+      : '保留在活跃列表（`keep`）';
+
+  const lines = [
+    '### ⚡ 全自动交接状态（3 层作用域）',
+    ...(actionNotice ? [`> ${actionNotice}`] : []),
+    `- **当前状态**：${modeMap[effectiveAuto.mode] || modeMap.off}`,
+    `- **生效层级**：${scopeMap[effectiveAuto.scope] || scopeMap.global}`,
+    `- **接力方式**：${chainDesc}`,
+    `- **旧会话处理**：${oldSessionDesc}`,
+    `- **触发门槛**：仅 \`critical\` 高危线（水位 \`>=${config.criticalPct}%\` / 距自动压缩 \`<=${config.minTurnsUntilAutoCompactCritical}\` 轮 / 压缩疲劳）且完全空闲无运行中子智能体`,
+  ];
+
+  if (state?.autoHandoffDone) {
+    lines.push('- **本会话防重锁**：已触发过自动交接（重新发送 `!ctx auto on` / `run` 或压缩至 `<55%` 后解锁）');
+  }
+  if (effectiveAuto.inheritedFrom) {
+    lines.push(`- **继承自上一棒**：\`${String(effectiveAuto.inheritedFrom).slice(0, 12)}\``);
+  }
+  lines.push('> 快捷切换：`!ctx auto on` · `!ctx auto run` · `!ctx auto off` · `!ctx auto -h`（0 Token）');
+  return lines.join('\n');
+}
+
+export function renderCardMarkdown(snapshot, mode, isCrossSession, options = {}) {
   const ctx = snapshot?.context;
   const shortId = (snapshot?.conversationId || 'unknown').slice(0, 8);
   const titleSuffix = isCrossSession ? `（会话 \`${shortId}\`）` : `（当前会话 \`${shortId}\`）`;
@@ -772,8 +1189,13 @@ export function renderCardMarkdown(snapshot, mode, isCrossSession) {
     );
   }
 
+  const autoBadge = !isCrossSession ? formatAutoHandoffBadge(options.effectiveAuto) : null;
+  if (autoBadge) {
+    lines.push(`- **自动交接**：${autoBadge}`);
+  }
+
   if (mode !== 'detail') {
-    lines.push(`> 提示：\`!ctx detail\` 看明细 · \`!ctx coach\` 召唤专家写交接/压缩词（本查询 0 Token）`);
+    lines.push(`> 提示：\`!ctx d\` 看明细 · \`!ctx coach\` 专家体检 · \`!ctx new\` / \`!ctx go\` 交接 · \`!ctx -h\` 帮助（0 Token）`);
     return lines.join('\n');
   }
 
@@ -819,12 +1241,23 @@ export function renderCardMarkdown(snapshot, mode, isCrossSession) {
   return lines.join('\n');
 }
 
-export function renderCardPlainText(snapshot, mode, isCrossSession) {
-  return renderCardMarkdown(snapshot, mode, isCrossSession)
+export function renderCardPlainText(snapshot, mode, isCrossSession, options = {}) {
+  return renderCardMarkdown(snapshot, mode, isCrossSession, options)
     .replace(/^###\s+/gm, '')
     .replace(/^####\s+/gm, '【')
     .replace(/^(【[^\n]+)$/gm, '$1】')
     .replace(/^>\s*/gm, '')
     .replace(/\*\*/g, '')
     .replace(/`/g, '');
+}
+
+export function markdownToPlainText(markdown) {
+  return String(markdown || '')
+    .replace(/^###\s+/gm, '')
+    .replace(/^####\s+/gm, '【')
+    .replace(/^(【[^\n]+)$/gm, '$1】')
+    .replace(/^>\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .trim();
 }

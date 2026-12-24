@@ -248,7 +248,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `--home <dir>` | OS home | Override home directory for isolated data discovery |
 | `--data-dir <dir>` | auto | Add custom Antigravity data root (repeatable) |
 | `-h, --help` | — | Show top-level or subcommand help |
-| `-v, --version` | — | Print `agy-ctx` version (`1.2.0`) |
+| `-v, --version` | — | Print `agy-ctx` version (`1.3.0`) |
 
 ### Subcommands
 
@@ -262,10 +262,68 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 | `agy-ctx tui` | `--session <id>`, `--range <r>`, `--once`, `--width <cols>`, `--height <rows>` | 4-Tab interactive ANSI terminal dashboard (Context / Usage / Cache / Audit & Agents) |
 | `agy-ctx serve` | `--port <num>` (default `3847`), `--host <127.0.0.1\|localhost\|::1>`, `--open` | Loopback-only HTTP/SSE live monitor server serving the Bento Web UI and read-only JSON/SSE/export APIs |
 | `agy-ctx export` | `--format <json\|csv\|md>`, `--scope <session\|usage\|all>`, `--range <r>`, `--session <id>`, `--by <dim>`, `--out <file>` | Export structured JSON, RFC 4180 CSV, or bilingual EN/ZH Markdown reports |
-| `agy-ctx handoff` | `[create\|anchor]`, `--title <t>`, `--prompt-file <f>`, `--stdin`, `--model <m>`, `--workspace-file`, `--anchor-only`, `--dry-run`, `--force` | Persist git-clean scratch handoff anchor (opt-in `.agy-handoff.md`) and create a new conversation via local `ConversationService` with active-subagent guard |
+| `agy-ctx handoff` | `[create\|anchor]`, `--title <t>`, `--prompt-file <f>`, `--stdin`, `--model <m>`, `--archive-source`, `--keep-source`, `--inherit-auto <on\|run>`, `--chain-hops-left <n>`, `--workspace-file`, `--anchor-only`, `--dry-run`, `--force` | Persist git-clean scratch handoff anchor (opt-in `.agy-handoff.md`), create a new conversation via local `ConversationService`, optionally pre-seed chain state, and optionally archive the source session |
 | `agy-ctx doctor` | `--check-quota` | 9-point read-only runtime, data root, plugin manifest, statusline, and SQLite WAL zero-mutation health check |
 | `agy-ctx install` | `--statusline`, `--plugin`, `--with-mcp`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Install Antigravity plugin, `/statusline`, and/or opt-in MCP configuration with automatic timestamped backups |
 | `agy-ctx uninstall` | `--statusline`, `--plugin`, `--with-mcp`, `--dry-run`, `--force`, `--yes`, `--scope <scope>`, `--all` | Cleanly uninstall plugin, `/statusline`, and/or MCP wiring without disturbing unrelated user settings |
+
+---
+
+## Context Governance, `/compact` vs New Chat & 3-Tier Auto-Handoff Policy
+
+> **Policy-Doc Sync Rule**: All thresholds and rules below reflect the live implementation in `src/hooks/governor-core.mjs` and `src/core/handoff.mjs`. Any future adjustment to these policies must update this section and `docs/specs/2026-12-24-scoped-auto-handoff.md` in the same commit.
+
+### 1. Minimal `!ctx` Chat Command Reference
+
+| Command | Tokens | Purpose |
+| --- | :---: | --- |
+| `!ctx` / `!ctx d` (`detail`) | 0 | Compact waterline card / 10-dimension breakdown, duplicate reads & session cost (`!ctx <id>` queries another session; add `m` for mobile plain-text) |
+| `!ctx coach` | 1 turn | Read-only expert diagnosis (0 file writes) -> outputs a `/compact` instruction or Clean Handoff prompt card |
+| `!ctx new` / `!ctx go` | 1 turn | `!ctx new` drafts a handoff card for confirmation (0 writes); `!ctx go` immediately persists the scratch anchor and creates the new conversation |
+| `!ctx auto` | 0 | View active Auto-Handoff mode, winning scope (`session` / `workspace` / `global`), chain hops remaining & old-session policy |
+| `!ctx auto on [chain]` | 0 | Enable **silent-stage** Auto-Handoff for this conversation (single-hop by default; add `chain` for up to 3 hops) |
+| `!ctx auto run [chain]` | 0 | Enable **auto-continue** Auto-Handoff for this conversation (single-hop by default; add `chain` for up to 3 hops) |
+| `!ctx auto off` / `reset` | 0 | Explicitly force-disable Auto-Handoff for this conversation (beats upper tiers) / remove session override to inherit workspace or global default |
+| `!ctx auto project <on\|run\|off\|reset> [chain]` | 0 | Set or clear a machine-local workspace override inside `~/.gemini/config/agy-ctx-governor.json` (**0 git pollution**) |
+| `!ctx -h` / `!ctx auto -h` | 0 | Tiered help (compact 5-line top-level sheet / detailed `auto` guide; works with `m` on mobile) |
+
+### 2. Four-Dimensional Health Thresholds (Balanced Defaults)
+
+The `Stop` sentinel (`agy-ctx-governor`) runs passively at **0 LLM tokens** when a turn finishes cleanly and evaluates 4 dimensions:
+
+| Dimension | `warn` Trigger | `critical` Trigger |
+| --- | --- | --- |
+| **1. Context Fill Pressure** | `usedPct >= 65%` of effective budget | `usedPct >= 80%`, OR (`turnsUntilAutoCompact <= 5` AND `usedPct >= 50%`) |
+| **2. Compaction Fatigue** | `compactionCount >= 2` AND `usedPct >= 50%` | `compactionCount >= 2` AND `usedPct >= 65%` |
+| **3. Duplicate-Read Noise** | `usedPct >= 45%` AND (`duplicateReads >= 4` OR `wastedTokens >= 20k`) | — |
+| **4. Prompt-Cache Churn** | `usedPct >= 50%` AND (`avoidableBreaks >= 2` OR `totalBreaks >= 3`) | — |
+
+Hysteresis resets to `healthy` (and re-arms single-shot locks) once `usedPct < 55%` (e.g., after `/compact`).
+
+### 3. When `agy-ctx` Recommends `/compact` vs Opening a New Conversation
+
+1. **Hard Concurrency Veto (Absolute Priority)**: If any background task or child subagent is running, switching to a new conversation is **strictly forbidden** (it severs live callbacks). The coach advises waiting or using `/compact` (which preserves active background tasks and subagents).
+2. **Prefer New Conversation (`prefer_new_chat`)** when **any** of the following holds:
+   - `compactionCount >= 2` (stacked compactions degrade fidelity);
+   - `usedPct >= 82%` (near auto-compact cliff; a fresh window outperforms in-place compaction);
+   - `cacheBreakCount >= 3` AND `usedPct >= 65%` (prompt-cache economics have broken down).
+3. **Prefer Targeted `/compact` (`prefer_compact`)** when a `warn` or `critical` threshold fires **without** triggering the 3 new-chat rules above (e.g., `65%–81.9%` fill, 0–1 prior compactions, bloat primarily from file reads or shell logs).
+4. **Task-Semantics Final Judgment**: The active Agent refines the numeric lean with real task progress — tilting to a new conversation at clean milestone boundaries or after heavy dead-end debugging, and tilting to targeted `/compact` mid-flight on tightly coupled work.
+
+### 4. Three-Tier Auto-Handoff & Non-Destructive Source Archiving
+
+Auto-Handoff ships **disabled (`off`) globally** so normal chats experience zero surprise window creation. Precedence is strictly **`session > workspace > global`**:
+
+1. **Session Tier (Highest)**: Stored in `<artifactDirectoryPath>/scratch/.ctx-governor-state.json` via `!ctx auto on|run|off|reset [chain]` (0 git pollution). Explicit `off` overrides workspace and global settings.
+2. **Workspace Tier**: Stored in `~/.gemini/config/agy-ctx-governor.json` under `workspaceOverrides` (longest normalized path prefix match against `workspacePaths` / `cwd`; managed via `!ctx auto project ...`, never writes inside repositories).
+3. **Global Tier (Fallback)**: Configured in `~/.gemini/config/agy-ctx-governor.json` (`handoff.autoMode: "off"`, `handoff.autoChain: false`, `handoff.maxChainHops: 3`, `handoff.postHandoffOldSession: "keep" | "archive"`).
+
+**Built-in Guardrails**:
+- **Critical-Only Auto Execution**: `warn` levels (`65%–79%`, duplicate reads, cache churn) only emit advisory coach cards and **never** auto-create a conversation. Auto-Handoff fires only on `critical` + all 5 Stop-hook concurrency guards (`NO_TOOL_CALL`, `fullyIdle === true`, `!continuationActive`, root conversation only, non-`!ctx` turn).
+- **`on` (Silent Stage) vs `run` (Auto-Continue)**: `on` creates the successor conversation with a strict instruction to absorb context and **wait for your next message without editing files or running mutating commands**; `run` instructs the successor to continue explicit unfinished tasks immediately.
+- **Single-Session Anti-Duplicate Lock**: Once a session auto-creates a successor, `autoHandoffDone: true` blocks follow-up messages in the old window from spawning duplicate chats.
+- **Chain Hop Circuit Breaker**: Adding `chain` pre-seeds the successor's state file with `hopsRemaining - 1` (capped at `maxChainHops`, default `3`). At `0`, auto-chaining disables automatically so overnight loops cannot burn quota indefinitely.
+- **Non-Destructive Source Archiving (`postHandoffOldSession: "archive"`)**: Strictly **after** `CreateConversation` succeeds, `agy-ctx handoff` calls `ConversationService/UpdateConversation` (`archived: true`, `tags: ["handed-off"]`) to hide the old chat from your active list while keeping its transcript, `.db`, and scratch anchor 100% intact and reversible (never calls `DeleteConversation`).
 
 ---
 
@@ -275,7 +333,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 - **Strictly Read-Only Host SQLite Access**: Host `.db` files are **never** opened read-write. Clean databases use `file:<uri>?mode=ro&immutable=1` with before/after `(size, mtimeMs)` verification; databases with active `-wal` or `-journal` files are copied to a bounded temporary staging directory (`<=256 MiB`) under `os.tmpdir()`, queried with `PRAGMA query_only = ON`, and deleted immediately in `finally`.
 - **Loopback-Only Web Server**: `agy-ctx serve` and the Aux Pane sidecar strictly reject any non-loopback bind host (`0.0.0.0`, LAN IPs, etc.), enforce strict CSP & path-traversal defenses, allow only `GET`/`HEAD`, and validate `ANTIGRAVITY_SIDECAR_UI_TOKEN` via constant-time comparison when hosted by Antigravity.
 - **Zero PII Leakage**: `/statusline` recursively strips `session_id`, `conversation_id`, `transcript_path`, and `email` immediately on parse; API responses rewrite home directory prefixes to `~`; SQLite readers measure prompt/response lengths without copying raw conversation text.
-- **Zero Extra LLM Tokens by Default**: All passive telemetry surfaces consume **0 LLM tokens**. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut` and `agy-ctx-governor`) ship enabled with 0-token normal-turn bypasses (only firing on explicit `!ctx` shortcuts or balanced health thresholds), while the 2 legacy guardrail hooks (`agy-ctx-context-guard` and `agy-ctx-reread-guard`) ship with `"enabled": false` and only activate if you explicitly opt in.
+- **Zero Extra LLM Tokens by Default**: All passive telemetry surfaces consume **0 LLM tokens**. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut` and `agy-ctx-governor`) ship enabled with 0-token normal-turn bypasses (only firing on explicit `!ctx coach`/`!ctx new`/`!ctx go` commands or balanced health thresholds; Auto-Handoff defaults to `off`), while the 2 legacy guardrail hooks (`agy-ctx-context-guard` and `agy-ctx-reread-guard`) ship with `"enabled": false` and only activate if you explicitly opt in.
 
 ---
 
@@ -283,12 +341,13 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 
 - **[Technical Specification — Core Telemetry (`v1.0.0`)](./docs/specs/2026-12-22-agy-ctx-spec.md)** — Canonical as-built engineering specification (architecture, schemas, API contracts, formulas, security boundaries, and acceptance gates).
 - **[Technical Specification — Context Copilot & Opt-In MCP (`v1.1.0`)](./docs/specs/2026-12-23-context-copilot-governor.md)** — `!ctx` / `!ctx coach` hooks, 4-dimensional `Stop` sentinel, 5 concurrency guards, and opt-in read-only MCP.
-- **[Technical Specification — Phase 2 Clean Handoff & Memory Archival (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md)** — `!ctx handoff`, `agy-ctx handoff`, git-clean scratch anchors, loopback `ConversationService` client, and opt-in memory archival protocol.
+- **[Technical Specification — Phase 2 Clean Handoff & Memory Archival (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md)** — `agy-ctx handoff`, git-clean scratch anchors, loopback `ConversationService` client, and opt-in memory archival protocol.
+- **[Technical Specification — 3-Tier Scoped Auto-Handoff & Minimal Grammar (`v1.3.0`)](./docs/specs/2026-12-24-scoped-auto-handoff.md)** — `session > workspace > global` Auto-Handoff, 3-hop chain circuit breaker, non-destructive source archiving, and zero-bloat `!ctx` grammar.
 - **[User & Power-User Manual](./docs/MANUAL.md)** — Deep dive into metric formulas, provenance rules, Compaction Economics, Prompt-Cache Forensics, CLI recipes, `/statusline` styling, TUI keybindings, and opt-in hooks.
 - **[Architecture & Contributor Guide](./docs/ARCHITECTURE.md)** — Module layering, WAL-safe snapshot internals, zero-dep Protobuf decoding, fork deduplication, and extension guide.
 - **[Security & Privacy Policy](./SECURITY.md)** — Threat model, loopback/CSP/token hardening, PII stripping guarantees, and vulnerability reporting.
 - **[Contributing Guide](./CONTRIBUTING.md)** — Development setup, invariant checks, testing commands, and PR checklist.
-- **[Changelog](./CHANGELOG.md)** — Version history and release notes (`v1.0.0` → `v1.2.0`).
+- **[Changelog](./CHANGELOG.md)** — Version history and release notes (`v1.0.0` → `v1.3.0`).
 - **[llms.txt](./llms.txt)** — Concise machine- & agent-readable quickstart index.
 
 ---
@@ -296,7 +355,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 ## FAQ
 
 **Does `agy-ctx` consume any extra LLM tokens or slow down Antigravity?**
-No. All passive surfaces (Aux Pane, CLI, `/statusline`, TUI) read local files out-of-band and use **0 LLM tokens**. The `/statusline` stdin fast-path renders in under 30ms. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut`, `agy-ctx-governor`) add 0 tokens on normal turns and only inject short guidance when you invoke `!ctx coach`/`!ctx handoff` or cross a health threshold, while the 2 legacy guardrail hooks (`agy-ctx-context-guard`, `agy-ctx-reread-guard`) ship disabled (`"enabled": false`).
+No. All passive surfaces (Aux Pane, CLI, `/statusline`, TUI) read local files out-of-band and use **0 LLM tokens**. The `/statusline` stdin fast-path renders in under 30ms. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut`, `agy-ctx-governor`) add 0 tokens on normal turns and only inject short guidance when you invoke `!ctx coach`/`!ctx new`/`!ctx go` or cross a health threshold, while the 2 legacy guardrail hooks (`agy-ctx-context-guard`, `agy-ctx-reread-guard`) ship disabled (`"enabled": false`).
 
 **Why does `agy-ctx` show two context limits (e.g. `512K` auto-compact vs `1.05M` physical)?**
 Gemini 1M-window models have a `1,048,576`-token physical provider window, while Antigravity typically enforces an active auto-compact threshold (`512,000` by default, or your `AGY_CLI_AUTO_COMPACT_OVERRIDE` / host-reported `max_context_tokens`). Measuring headroom against the active budget prevents surprise auto-compactions while keeping the physical ceiling visible.
