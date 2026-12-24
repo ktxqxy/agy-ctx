@@ -68,15 +68,19 @@ agy plugin validate --strict "$PLUGIN_ROOT"
   ```
   Add `--once` to print a single static snapshot frame without entering interactive mode.
 
-## Step 5: Optional Guardrail Hooks (Disabled by Default)
+## Step 5: Lifecycle Hooks (`hooks.json` — 4 Hooks Total)
 
-`$PLUGIN_ROOT/hooks.json` ships with **both** lifecycle guardrails disabled (`"enabled": false`), consuming **0 extra LLM tokens** and causing zero runtime interference:
-- `agy-ctx-context-guard` (`PreInvocation`): debounced context warning at `80%` and critical notice at `90%` (`invocationNum === 0` only).
-- `agy-ctx-reread-guard` (`PreToolUse` on `read_file|view_file`): prompts (`"decision": "ask"`) on 3+ consecutive overlapping reads of an unchanged file.
+`$PLUGIN_ROOT/hooks.json` ships 4 hooks with 0-token normal-turn overhead:
+- **Context Copilot Hooks (enabled by default)**:
+  - `agy-ctx-shortcut` (`PreInvocation`): handles 0-token `!ctx` / `!ctx detail` / `!ctx m` cards, `!ctx coach`, `!ctx handoff` / `!ctx handoff go`, and 85% mid-turn soft brake.
+  - `agy-ctx-governor` (`Stop`): 4-dimensional balanced auto-sentinel with 5 concurrency guards (main session & `fullyIdle` only).
+- **Legacy Guardrail Hooks (disabled by default, `"enabled": false`)**:
+  - `agy-ctx-context-guard` (`PreInvocation`): debounced context warning at `80%` and critical notice at `90%` (`invocationNum === 0` only).
+  - `agy-ctx-reread-guard` (`PreToolUse` on `read_file|view_file`): prompts (`"decision": "ask"`) on 3+ consecutive overlapping reads of an unchanged file.
 
-To opt in explicitly:
-1. Edit `$PLUGIN_ROOT/hooks.json` and change `"enabled": false` to `"enabled": true` on only the desired hook(s).
-2. To disable again (or force-disable as an emergency kill-switch), set `"enabled": false` in `hooks.json` or export `AGY_CTX_HOOKS_ENABLED=0`.
+To toggle hooks explicitly:
+1. Edit `$PLUGIN_ROOT/hooks.json` and change `"enabled"` on only the desired hook(s).
+2. For the legacy guardrail hooks, you can also export `AGY_CTX_HOOKS_ENABLED=0` as an instant emergency kill-switch.
 
 ## Verification & Troubleshooting
 

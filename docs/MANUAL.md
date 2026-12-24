@@ -18,7 +18,7 @@
 8. [4-Tab Interactive ANSI TUI](#8-4-tab-interactive-ansi-tui)
 9. [Aux Pane Web UI & Local HTTP/SSE API](#9-aux-pane-web-ui--local-httpsse-api)
 10. [Bundled Agent Skills](#10-bundled-agent-skills)
-11. [Opt-In Guardrail Hooks](#11-opt-in-guardrail-hooks)
+11. [Lifecycle Hooks (`hooks.json`)](#11-lifecycle-hooks-hooksjson)
 
 ---
 
@@ -403,14 +403,16 @@ When installed as an Antigravity plugin, `agy-ctx` provides two progressive-disc
 
 ---
 
-## 11. Opt-In Guardrail Hooks
+## 11. Lifecycle Hooks (`hooks.json`)
 
-`hooks.json` ships with **both hooks disabled by default (`"enabled": false`)** so `agy-ctx` consumes **0 extra LLM tokens** and introduces zero runtime interference out of the box.
+`hooks.json` ships **4 lifecycle hooks** designed for **0 extra LLM tokens on normal turns**: 2 Context Copilot hooks enabled by default (`"enabled": true`) and 2 legacy guardrail hooks disabled by default (`"enabled": false`).
 
-| Hook Name | Lifecycle Event | Default | Behavior When Enabled |
+| Hook Name | Lifecycle Event | Default | Behavior |
 | --- | --- | :---: | --- |
-| `agy-ctx-context-guard` | `PreInvocation` (`invocationNum === 0` only) | `false` | Reads `transcriptPath` only (never touches SQLite). Emits a single debounced warning at `80%` effective budget and a single critical notice at `90%`. Resets below `70%` (`10%` hysteresis) via `<artifactDirectoryPath>/scratch/.agy-ctx-hook-state.json`. |
-| `agy-ctx-reread-guard` | `PreToolUse` (`read_file\|view_file`) | `false` | Reads `transcriptPath` only. Prompts (`{"decision": "ask", "reason": "..."}`) on `>=3` consecutive overlapping reads of an unchanged file; resets immediately after any intervening edit. |
+| `agy-ctx-shortcut` | `PreInvocation` | `true` | Handles 0-token `!ctx` / `!ctx detail` / `!ctx m` cards, `!ctx coach` diagnostics, `!ctx handoff` / `!ctx handoff go` Clean Handoff, and an 85% mid-turn soft brake. |
+| `agy-ctx-governor` | `Stop` | `true` | 4-dimensional balanced auto-sentinel (budget, compaction count, cache hit drop, duplicate reads) protected by 5 concurrency safety guards (`fullyIdle`, main session only, hysteresis). |
+| `agy-ctx-context-guard` | `PreInvocation` (`invocationNum === 0` only) | `false` | Legacy guardrail (reads `transcriptPath` only). Emits a single debounced warning at `80%` effective budget and a single critical notice at `90%`. Resets below `70%` (`10%` hysteresis) via `<artifactDirectoryPath>/scratch/.agy-ctx-hook-state.json`. |
+| `agy-ctx-reread-guard` | `PreToolUse` (`read_file\|view_file`) | `false` | Legacy guardrail (reads `transcriptPath` only). Prompts (`{"decision": "ask", "reason": "..."}`) on `>=3` consecutive overlapping reads of an unchanged file; resets immediately after any intervening edit. |
 
 ### Activation Precedence & How to Toggle
 

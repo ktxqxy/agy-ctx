@@ -65,7 +65,7 @@ flowchart TB
         SL["Adaptive /statusline (pills / lines / classic)"]
         TUI["4-Tab Interactive ANSI TUI"]
         SKILLS["Agent Skills (agy-ctx-inspect / agy-ctx-setup)"]
-        HOOKS["Opt-In Guardrail Hooks (Default OFF)"]
+        HOOKS["4 Hooks (2 Copilot ON, 2 Legacy Guardrails OFF)"]
     end
 
     DB --> DISC
@@ -275,7 +275,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 - **Strictly Read-Only Host SQLite Access**: Host `.db` files are **never** opened read-write. Clean databases use `file:<uri>?mode=ro&immutable=1` with before/after `(size, mtimeMs)` verification; databases with active `-wal` or `-journal` files are copied to a bounded temporary staging directory (`<=256 MiB`) under `os.tmpdir()`, queried with `PRAGMA query_only = ON`, and deleted immediately in `finally`.
 - **Loopback-Only Web Server**: `agy-ctx serve` and the Aux Pane sidecar strictly reject any non-loopback bind host (`0.0.0.0`, LAN IPs, etc.), enforce strict CSP & path-traversal defenses, allow only `GET`/`HEAD`, and validate `ANTIGRAVITY_SIDECAR_UI_TOKEN` via constant-time comparison when hosted by Antigravity.
 - **Zero PII Leakage**: `/statusline` recursively strips `session_id`, `conversation_id`, `transcript_path`, and `email` immediately on parse; API responses rewrite home directory prefixes to `~`; SQLite readers measure prompt/response lengths without copying raw conversation text.
-- **Zero Extra LLM Tokens by Default**: All passive telemetry surfaces consume **0 LLM tokens**. Both bundled guardrail hooks in `hooks.json` ship with `"enabled": false` and only activate if you explicitly opt in.
+- **Zero Extra LLM Tokens by Default**: All passive telemetry surfaces consume **0 LLM tokens**. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut` and `agy-ctx-governor`) ship enabled with 0-token normal-turn bypasses (only firing on explicit `!ctx` shortcuts or balanced health thresholds), while the 2 legacy guardrail hooks (`agy-ctx-context-guard` and `agy-ctx-reread-guard`) ship with `"enabled": false` and only activate if you explicitly opt in.
 
 ---
 
@@ -296,7 +296,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 ## FAQ
 
 **Does `agy-ctx` consume any extra LLM tokens or slow down Antigravity?**
-No. All passive surfaces (Aux Pane, CLI, `/statusline`, TUI) read local files out-of-band and use **0 LLM tokens**. The `/statusline` stdin fast-path renders in under 30ms. Both guardrail hooks ship disabled (`"enabled": false`).
+No. All passive surfaces (Aux Pane, CLI, `/statusline`, TUI) read local files out-of-band and use **0 LLM tokens**. The `/statusline` stdin fast-path renders in under 30ms. In `hooks.json` (4 hooks total), the 2 Context Copilot hooks (`agy-ctx-shortcut`, `agy-ctx-governor`) add 0 tokens on normal turns and only inject short guidance when you invoke `!ctx coach`/`!ctx handoff` or cross a health threshold, while the 2 legacy guardrail hooks (`agy-ctx-context-guard`, `agy-ctx-reread-guard`) ship disabled (`"enabled": false`).
 
 **Why does `agy-ctx` show two context limits (e.g. `512K` auto-compact vs `1.05M` physical)?**
 Gemini 1M-window models have a `1,048,576`-token physical provider window, while Antigravity typically enforces an active auto-compact threshold (`512,000` by default, or your `AGY_CLI_AUTO_COMPACT_OVERRIDE` / host-reported `max_context_tokens`). Measuring headroom against the active budget prevents surprise auto-compactions while keeping the physical ceiling visible.

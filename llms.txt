@@ -1,12 +1,12 @@
 # agy-ctx
 
-> Zero-dependency, strictly read-only Antigravity Context & Token Intelligence Suite (v1.0.0) delivering context window 10-dimension apportionment, prompt-cache forensics & adaptive MLE TTL, LangWatch compaction economics & 10-turn ROI, cross-session usage ledgers, subagent rollups, `/statusline`, 4-tab ANSI TUI, native Aux Pane Web UI, Agent Skills, and opt-in hooks.
+> Zero-dependency, strictly read-only Antigravity Context & Token Intelligence Suite (v1.2.0) delivering context window 10-dimension apportionment, prompt-cache forensics & adaptive MLE TTL, LangWatch compaction economics & 10-turn ROI, cross-session usage ledgers, subagent rollups, `/statusline`, 4-tab ANSI TUI, native Aux Pane Web UI, Agent Skills, Context Copilot & Clean Handoff hooks, and optional read-only MCP.
 
 ## Runtime & Invariants
 
 - **Node.js**: `>=22.13.0` (ESM, uses built-in `node:sqlite`, `node:http`, `node:util`, `node:crypto`, `node:test`).
 - **Runtime Dependencies**: `0` (`package.json` `"dependencies": {}`). No `npm install` needed.
-- **Extra LLM Tokens**: `0` by default. Passive surfaces read local files out-of-band; bundled hooks in `hooks.json` ship with `"enabled": false`.
+- **Extra LLM Tokens**: `0` on normal turns. Passive surfaces read local files out-of-band. `hooks.json` ships 4 hooks total: 2 Context Copilot hooks (`agy-ctx-shortcut`, `agy-ctx-governor`) enabled by default with 0-token normal-turn bypasses, and 2 legacy guardrail hooks (`agy-ctx-context-guard`, `agy-ctx-reread-guard`) disabled by default (`"enabled": false`).
 - **Host Safety**: Strictly read-only on Antigravity `.db` files (immutable URI + stat check, or bounded `<=256 MiB` temporary WAL staging with `PRAGMA query_only = ON`). Never modifies `app.asar`, never injects CDP, never makes external network calls, and binds HTTP/SSE strictly to loopback (`127.0.0.1`, `localhost`, or `::1`).
 - **Privacy**: `/statusline` strips `session_id`, `conversation_id`, `transcript_path`, and `email` on parse. SQLite decoders measure text lengths only and never copy raw conversation text. Never echo personal home paths, usernames, emails, or OAuth tokens.
 
@@ -23,6 +23,7 @@ All commands support global flags: `--json`, `--lang <en|zh>`, `--currency <code
 - `agy-ctx tui [--session <id>] [--range <r>] [--once] [--width <cols>] [--height <rows>]` — 4-Tab interactive ANSI terminal dashboard (`1:Context`, `2:Usage`, `3:Cache`, `4:Audit & Agents`).
 - `agy-ctx serve [--host 127.0.0.1|localhost|::1] [--port 3847] [--open]` — Loopback-only HTTP/SSE live monitor server (`/`, `/health`, `/api/sessions`, `/api/snapshot`, `/api/usage`, `/api/audit`, `/api/export`, `/api/events`).
 - `agy-ctx export [--format json|csv|md] [--scope session|usage|all] [--range <r>] [--session <id>] [--by <dim>] [--out <file>]` — Export structured JSON, RFC 4180 CSV, or bilingual Markdown reports.
+- `agy-ctx handoff [create|anchor] [--title <t>] [--prompt <text> | --prompt-file <file> | --stdin] [--model <m>] [--workspace-file] [--dry-run] [--json]` — Persist a git-clean Clean Handoff anchor and optionally create the successor conversation via loopback `ConversationService`.
 
 ## Plugin Lifecycle & Verification
 
@@ -36,10 +37,12 @@ All commands support global flags: `--json`, `--lang <en|zh>`, `--currency <code
 
 - [README (English)](./README.md): Project overview, feature matrix, quick start, and CLI table.
 - [README (简体中文)](./README.zh-CN.md): Simplified Chinese overview and quick start.
-- [Technical Specification (As-Built)](./docs/specs/2026-12-22-agy-ctx-spec.md): Authoritative engineering specification, schemas, API contracts, formulas, and acceptance gates.
-- [User & Power-User Manual](./docs/MANUAL.md): Exact metric formulas, provenance rules, compaction economics, cache forensics, `/statusline`, TUI keybindings, and opt-in hooks.
+- [Technical Specification — Core Telemetry (`v1.0.0`)](./docs/specs/2026-12-22-agy-ctx-spec.md): Authoritative core telemetry specification, schemas, API contracts, formulas, and acceptance gates.
+- [Technical Specification — Context Copilot & Opt-In MCP (`v1.1.0`)](./docs/specs/2026-12-23-context-copilot-governor.md): `!ctx` shortcuts, 4-dim `Stop` sentinel, concurrency guards, and optional read-only MCP.
+- [Technical Specification — Phase 2 Clean Handoff (`v1.2.0`)](./docs/specs/2026-12-23-phase2-handoff-copilot.md): `!ctx handoff`, `agy-ctx handoff`, git-clean anchors, loopback `ConversationService`, and opt-in memory archival.
+- [User & Power-User Manual](./docs/MANUAL.md): Exact metric formulas, provenance rules, compaction economics, cache forensics, `/statusline`, TUI keybindings, and hooks configuration.
 - [Architecture & Contributor Guide](./docs/ARCHITECTURE.md): Module layering, WAL-safe SQLite snapshotting, Protobuf wire decoding, fork deduplication, and extension patterns.
 - [Security & Privacy Policy](./SECURITY.md): Threat model, loopback/CSP/token hardening, WAL safety, and PII stripping guarantees.
 - [Contributing Guide](./CONTRIBUTING.md): Development setup, coding invariants, test commands, and PR checklist.
-- [Changelog](./CHANGELOG.md): Release notes (`v1.0.0`).
+- [Changelog](./CHANGELOG.md): Release notes (`v1.0.0` -> `v1.2.0`).
 - [MIT License](./LICENSE): Open-source license.

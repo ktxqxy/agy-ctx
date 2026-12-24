@@ -65,7 +65,7 @@ flowchart TB
         SL["自适应 /statusline（pills / lines / classic）"]
         TUI["4 标签页交互式 ANSI TUI 看板"]
         SKILLS["内置 Skills（agy-ctx-inspect / agy-ctx-setup）"]
-        HOOKS["可选防呆 Hooks（默认关闭）"]
+        HOOKS["4 个 Hooks（2 个护航默认开启，2 个传统防呆默认关闭）"]
     end
 
     DB --> DISC
@@ -275,7 +275,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 - **SQLite WAL 严格只读**：宿主 `.db` 永不以读写模式打开。无活跃 WAL 时采用 `file:<uri>?mode=ro&immutable=1` 并校验读取前后 `(size, mtimeMs)`；存在活跃 `-wal`/`-journal` 时自动复制至 `os.tmpdir()` 下的临时隔离目录（默认拷贝上限 `256 MiB`），以 `PRAGMA query_only = ON` 只读查询并在 `finally` 中立即清理。
 - **仅限本机回环绑定**：`agy-ctx serve` 与 Aux Pane 服务端强制拒绝 `0.0.0.0` 及任意非回环地址，内置严格 CSP、路径穿越拦截、仅允许 `GET`/`HEAD`，并在宿主托管模式下以恒定时间比对校验 `ANTIGRAVITY_SIDECAR_UI_TOKEN`。
 - **零 PII 泄露**：`/statusline` 解析 stdin 后第一时间递归剥离 `session_id`、`conversation_id`、`transcript_path`、`email` 等敏感字段；API 载荷自动将用户主目录替换为 `~`；SQLite 解码器仅统计文本长度，绝不留存或回显原始对话正文。
-- **默认 0 额外 LLM Token**：所有被动监测入口均不消耗任何 LLM Token；`hooks.json` 中内置的两个防呆 Hook 默认均为 `"enabled": false`，仅在用户显式开启后生效。
+- **日常 0 额外 LLM Token**：所有被动监测入口均不消耗任何 LLM Token；`hooks.json` 共内置 4 个 Hook——其中 2 个 Context Copilot 护航 Hook（`agy-ctx-shortcut`、`agy-ctx-governor`）默认开启但在常规轮次直接 0-Token 放行（仅在显式触发 `!ctx coach` / `!ctx handoff` 或跨过健康阈值时生效），另外 2 个传统防呆 Hook（`agy-ctx-context-guard`、`agy-ctx-reread-guard`）默认均为 `"enabled": false`，仅在用户显式开启后生效。
 
 ---
 
@@ -296,7 +296,7 @@ agy-ctx statusline --live --style classic --lang zh --currency CNY
 ## 常见问题（FAQ）
 
 **运行 `agy-ctx` 会消耗额外的 LLM Token 或拖慢 Antigravity 吗？**
-不会。Aux Pane、CLI、`/statusline` 与 TUI 全部通过旁路读取本地文件完成，消耗 **0 额外 LLM Token**；`/statusline` 的 stdin 快速路径冷启动低于 30ms；两个防呆 Hook 默认关闭。
+不会。Aux Pane、CLI、`/statusline` 与 TUI 全部通过旁路读取本地文件完成，消耗 **0 额外 LLM Token**；`/statusline` 的 stdin 快速路径冷启动低于 30ms。`hooks.json` 共含 4 个 Hook：2 个 Context Copilot 护航 Hook（`agy-ctx-shortcut`、`agy-ctx-governor`）默认开启但在日常对话中不注入任何额外 Token，仅在主动调用 `!ctx coach`/`!ctx handoff` 或命中阈值时触发；另外 2 个传统防呆 Hook（`agy-ctx-context-guard`、`agy-ctx-reread-guard`）默认关闭（`"enabled": false`）。
 
 **为什么上下文预算会同时显示“生效预算（如 512K）”和“物理上限（如 1.05M）”？**
 Gemini 1M 模型物理窗口为 `1,048,576` tokens，而 Antigravity 默认在 `512,000`（或由 `AGY_CLI_AUTO_COMPACT_OVERRIDE` / 宿主 `max_context_tokens` 决定）触发自动压缩。同时展示两者既能防止在无感状态下撞上自动压缩线，也能直观掌握物理窗口余量。

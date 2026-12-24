@@ -1,0 +1,56 @@
+name: macOS Compatibility
+
+on:
+  push:
+    tags:
+      - 'v*'
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-macos:
+    name: Verify (macos-15 / Node 24)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify Node.js runtime >= 22.13.0
+        run: node -e "const [maj, min] = process.versions.node.split('.').map(Number); if (maj < 22 || (maj === 22 && min < 13)) process.exit(1); console.log('Node.js v' + process.versions.node);"
+
+      - name: Run static invariant gate
+        run: node scripts/check-invariants.mjs
+
+      - name: Run full zero-dependency test suite
+        run: node --test tests/*.test.mjs
+
+      - name: Verify release ZIP packager (dry-run)
+        run: node scripts/package-release.mjs --dry-run --json
+
+      - name: Isolated HOME install -> doctor -> uninstall (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+
+          HOME="$TMP_HOME" ./install.sh --style pills --lines auto --json
+          test -e "$TMP_HOME/.gemini/config/plugins/agy-ctx/plugin.json"
+          test -f "$TMP_HOME/.gemini/antigravity-cli/settings.json"
+
+          HOME="$TMP_HOME" node bin/agy-ctx.mjs doctor --home "$TMP_HOME" --json > "$TMP_HOME/doctor.json"
+          node -e "const fs = require('node:fs'); const r = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); const sl = r.checks.find((c) => c.id === 'statusline-config'); if (!r.ok || !sl || sl.status !== 'pass') { console.error(r); process.exit(1); }" "$TMP_HOME/doctor.json"
+
+          HOME="$TMP_HOME" ./install.sh --uninstall --json
+          test ! -e "$TMP_HOME/.gemini/config/plugins/agy-ctx"
+          test ! -f "$TMP_HOME/.gemini/antigravity-cli/settings.json"
